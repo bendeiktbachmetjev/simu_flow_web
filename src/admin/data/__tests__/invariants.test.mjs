@@ -717,8 +717,10 @@ test('computeLive: inside now, in use vs booked, free rooms, today', () => {
   assert.deepEqual(live.rooms, {
     total: 3,
     bookedNow: 1,
+    inUseNow: 0,
     freeNow: 2,
-    busy: [{ name: 'A2-06', untilMs: localMs('2026-09-16 15:00'), kind: 'event' }],
+    // Booked, nobody checked in: "booked", not "in use" (spec §9.5).
+    busy: [{ name: 'A2-06', untilMs: localMs('2026-09-16 15:00'), kind: 'event', state: 'booked', checkedIn: 0 }],
   });
   assert.deepEqual(live.today, {
     classes: 2,

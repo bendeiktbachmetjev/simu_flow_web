@@ -60,10 +60,15 @@ const simulatorsCell = (simulators) => {
   };
 };
 
-const roomsCell = (rooms) => ({
-  value: `${fmt.int(rooms?.freeNow ?? 0)} / ${fmt.int(rooms?.total ?? 0)}`,
-  label: 'rooms free · from bookings',
-});
+// Free = not booked; in use = a running booking of the room has check-ins (a subset of booked).
+const roomsCell = (rooms) => {
+  const inUse = rooms?.inUseNow ?? 0;
+  const bookedOnly = (rooms?.bookedNow ?? 0) - inUse;
+  const parts = ['rooms free'];
+  if (inUse > 0) parts.push(`${fmt.int(inUse)} in use`);
+  if (bookedOnly > 0) parts.push(`${fmt.int(bookedOnly)} booked, nobody checked in yet`);
+  return { value: `${fmt.int(rooms?.freeNow ?? 0)} / ${fmt.int(rooms?.total ?? 0)}`, label: parts.join(' · ') };
+};
 
 const todayCell = (today) => {
   const classes = today?.classes ?? 0;
@@ -94,7 +99,7 @@ export default function RightNowStrip({ live }) {
 
   const center = data ? centerCell(data.inCenter) : { value: DASH, label: 'in the center' };
   const simulators = data ? simulatorsCell(data.simulators) : { value: DASH, label: 'simulators in use', share: 0 };
-  const rooms = data ? roomsCell(data.rooms) : { value: DASH, label: 'rooms free · from bookings' };
+  const rooms = data ? roomsCell(data.rooms) : { value: DASH, label: 'rooms free' };
   const today = data ? todayCell(data.today) : { value: DASH, label: 'booked today' };
 
   return (

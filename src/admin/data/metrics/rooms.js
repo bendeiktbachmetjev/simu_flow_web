@@ -1,5 +1,9 @@
-// Space: rooms have no NFC tags, so everything here comes from calendar bookings (classes
-// + guest events), never from live use.
+// Space, from two sources kept apart:
+//   bookings (classes + events in the calendar) — occupancy, heatmap, next 30 days; a booking
+//     counts whether or not anyone came;
+//   attendance (room check-ins, spec §9.5) — per room: people checked in (by the room tapped),
+//     sessions attended and attended hours. Older history has no room for a visit, so these
+//     figures begin with the first check-in. A check-in belongs to the period of its booking's start.
 //   occupancy % = booked time inside Mon–Fri open hours (overlaps of one room merged)
 //                 ÷ listed rooms × open hours
 // horizon 'elapsed' (default) counts what has happened up to now; 'full' counts the whole
@@ -15,10 +19,53 @@ import {
   effectiveRange,
   elapsedSegments,
   hoursOf,
+  inPeriod,
   pct,
   remainingSegments,
   wallMinuteOf,
 } from './shared.js';
+
+const MIN_MS = 60000;
+
+// Check-ins of the period, per room.
+//   people   — attendance rows counted for the room (the room tapped; a manual entry: the
+//              booking's only room, else "room not recorded")
+//   sessions — bookings that list the room and had at least one check-in
+//   minutes  — those bookings' credited length (at most 8 h), once per booking and room
+// → { byName: Map name → { people, sessions, minutes, listed }, notRecorded, total, bookings, firstMs }
+export const roomAttendance = (ds, period) => {
+  const byName = new Map();
+  const entry = (room) => {
+    if (!byName.has(room.name)) byName.set(room.name, { people: 0, sessions: 0, minutes: 0, listed: room.listed });
+    return byName.get(room.name);
+  };
+  const bookings = new Map();
+  let notRecorded = 0;
+  let total = 0;
+  const all = ds?.attendance || [];
+  all.forEach((item) => {
+    if (!inPeriod(item.startMs, period)) return;
+    total += 1;
+    if (item.room) entry(item.room).people += 1;
+    else notRecorded += 1;
+    if (!bookings.has(item.key)) bookings.set(item.key, item);
+  });
+  bookings.forEach((item) => {
+    const minutes = (item.creditEndMs - item.startMs) / MIN_MS;
+    (item.bookingRooms || []).forEach((room) => {
+      const stats = entry(room);
+      stats.sessions += 1;
+      stats.minutes += minutes;
+    });
+  });
+  return {
+    byName,
+    notRecorded,
+    total,
+    bookings: bookings.size,
+    firstMs: all.length > 0 ? all[0].startMs : null, // ds.attendance is sorted by start
+  };
+};
 
 const NEXT_DAYS = 30;
 const OPEN_MIN = OPEN_HOUR * 60;
@@ -73,6 +120,9 @@ export const computeRooms = (ds, ref, period, { horizon = 'elapsed' } = {}) => {
   const insideMinutes = (segs) => sumMinutes(mergeSegments(insideOpenHours(segs)));
   const availableMin = open.minutesPerResource;
 
+  const attended = roomAttendance(ds, period);
+  const attendedOf = (name) => attended.byName.get(name) || { people: 0, sessions: 0, minutes: 0 };
+
   const roomSegs = (ds?.bookingSegs || []).filter((seg) => seg.resourceType === 'room');
   const inRange = roomSegs.filter((seg) => seg.date >= range.from && seg.date < range.toExcl);
   const counted = elapsed ? elapsedSegments(inRange, ds.nowMs) : inRange;
@@ -122,6 +172,9 @@ export const computeRooms = (ds, ref, period, { horizon = 'elapsed' } = {}) => {
           daysUsed: new Set(segs.map((seg) => seg.date)).size,
           classHours: hoursOf(kindMinutes.class),
           eventHours: hoursOf(kindMinutes.event),
+          checkedIn: attendedOf(room.name).people,
+          sessionsAttended: attendedOf(room.name).sessions,
+          attendedHours: hoursOf(attendedOf(room.name).minutes),
         },
       };
     })
@@ -196,6 +249,16 @@ export const computeRooms = (ds, ref, period, { horizon = 'elapsed' } = {}) => {
     aheadBookings += new Set(segs.map(bookingId)).size;
   });
 
+  // --- attendance: ranking and the rooms nobody listed --------------------------------------
+  const attendanceRanking = perRoom
+    .filter((row) => row.checkedIn > 0)
+    .map(({ id, name, checkedIn, sessionsAttended, attendedHours }) => ({ id, name, checkedIn, sessionsAttended, attendedHours }))
+    .sort((a, b) => b.checkedIn - a.checkedIn || b.sessionsAttended - a.sessionsAttended || a.name.localeCompare(b.name));
+  const unlistedAttendance = [...attended.byName.entries()]
+    .filter(([, stats]) => !stats.listed)
+    .map(([name, stats]) => ({ name, checkedIn: stats.people, sessionsAttended: stats.sessions, attendedHours: hoursOf(stats.minutes) }))
+    .sort((a, b) => b.checkedIn - a.checkedIn || a.name.localeCompare(b.name));
+
   const availableTotalMin = availableMin * rooms.length;
   return {
     totals: {
@@ -227,6 +290,16 @@ export const computeRooms = (ds, ref, period, { horizon = 'elapsed' } = {}) => {
       bookings: kindStats[kind].bookings,
     })),
     next30: { bookings: aheadBookings, hours: hoursOf(aheadMinutes) },
+    attendance: {
+      checkedIn: attended.total,
+      sessionsAttended: attended.bookings,
+      notRecorded: attended.notRecorded,
+      roomsWithCheckIns: attendanceRanking.length,
+      ranking: attendanceRanking,
+      unlisted: unlistedAttendance,
+      // The first check-in ever recorded: before it there is no room information for visits.
+      sinceMs: attended.firstMs,
+    },
     availability: {
       workingDays: open.workingDays,
       openHour: OPEN_HOUR,

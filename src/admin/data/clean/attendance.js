@@ -27,6 +27,42 @@ const textList = (value) => {
   return [...seen];
 };
 
+// Room names as the rest of the pipeline matches them: a listed room by its exact name, else by
+// its trimmed name; a name that matches no current room is "unlisted" (kept, trimmed), like an
+// old booking room. → (rawName) => { name, listed } | null (blank).
+export const makeRoomResolver = (roomByName) => {
+  const byTrimmed = new Map();
+  (roomByName ? [...roomByName.keys()] : []).forEach((name) => {
+    const key = name.trim();
+    if (key && !byTrimmed.has(key)) byTrimmed.set(key, name);
+  });
+  return (raw) => {
+    if (typeof raw !== 'string') return null;
+    if (roomByName?.has(raw)) return { name: raw, listed: true };
+    const key = raw.trim();
+    if (!key) return null;
+    const known = byTrimmed.get(key);
+    return known ? { name: known, listed: true } : { name: key, listed: false };
+  };
+};
+
+// The booking's rooms (resolved, no repeats) and the room a row is counted for: the room tapped;
+// with no room recorded (a manual entry), the booking's room when it has exactly one, else null
+// ("room not recorded").
+export const resolveRooms = (row, resolveRoom) => {
+  const seen = new Set();
+  const bookingRooms = [];
+  (Array.isArray(row.rooms) ? row.rooms : []).forEach((name) => {
+    const room = resolveRoom(name);
+    if (room && !seen.has(room.name)) {
+      seen.add(room.name);
+      bookingRooms.push(room);
+    }
+  });
+  const tapped = resolveRoom(row.room_name);
+  return { bookingRooms, room: tapped || (bookingRooms.length === 1 ? bookingRooms[0] : null) };
+};
+
 const emptyByRole = () => Object.fromEntries(ROLE_ORDER.map((role) => [role, 0]));
 
 // The role tables decide (a student stays a student); a deleted account keeps the role it had
@@ -42,12 +78,14 @@ export const attendanceRole = (row, roleByUserId) => {
  *          simulators, room_name, checked_in_at, method }] (already scoped to the university).
  * → { items, byBooking, stats }
  *   item: one row, its credited window [startMs, creditEndMs) = the booking start plus its
- *         scheduled length, capped at ATTENDANCE_MAX_MIN.
+ *         scheduled length, capped at ATTENDANCE_MAX_MIN; `room` = the room it counts for
+ *         (see resolveRooms), `bookingRooms` = the booking's rooms.
  *   byBooking: Map bookingKey → { kind, sourceId, title, startMs, endMs, creditEndMs, attendees,
  *         byRole, simNumbers, perSimulator: Map number → rows credited with it }.
  */
-export const cleanAttendance = (rows, { roleByUserId = null } = {}) => {
+export const cleanAttendance = (rows, { roleByUserId = null, roomByName = null } = {}) => {
   const stats = { raw: 0, invalid: 0, capped: 0, manual: 0 };
+  const resolveRoom = makeRoomResolver(roomByName);
   const items = [];
   const seen = new Set();
 
@@ -73,6 +111,7 @@ export const cleanAttendance = (rows, { roleByUserId = null } = {}) => {
     if (capped) stats.capped += 1;
     if (row.method === 'manual') stats.manual += 1;
     const checkedInMs = toMs(row.checked_in_at);
+    const { bookingRooms, room } = resolveRooms(row, resolveRoom);
     items.push({
       id: row.id,
       userId: row.user_id,
@@ -89,6 +128,9 @@ export const cleanAttendance = (rows, { roleByUserId = null } = {}) => {
       simNumbers: textList(row.simulators),
       rooms: textList(row.rooms),
       roomName: typeof row.room_name === 'string' ? row.room_name : null,
+      // { name, listed } of the room this check-in counts for; null = room not recorded.
+      room,
+      bookingRooms,
       checkedInMs: Number.isFinite(checkedInMs) ? checkedInMs : null,
       method: row.method === 'manual' ? 'manual' : 'nfc',
       dayKey: dayKeyOf(startMs),

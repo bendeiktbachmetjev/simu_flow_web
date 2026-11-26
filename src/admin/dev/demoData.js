@@ -1470,7 +1470,9 @@ export function makeDemoLive(nowMs) {
       source_id: row.source_id,
       starts_at: row.starts_at,
       ends_at: row.ends_at,
+      rooms: row.rooms,
       simulators: row.simulators,
+      room_name: row.room_name,
       checked_in_at: row.checked_in_at,
     }));
 

@@ -34,7 +34,7 @@ async function loadBookedNow(university, nowMs, signal) {
  * openSimSessions: sessions without an end, started today, on this university's simulators
  *   { id, simulator_id, user_id, start_time };
  * attendanceNow: check-ins of this university whose booking has not ended, checked in by now
- *   { id, user_id, person_role, source_kind, source_id, starts_at, ends_at, simulators, checked_in_at };
+ *   { id, user_id, person_role, source_kind, source_id, starts_at, ends_at, rooms, simulators, room_name, checked_in_at };
  * busyNow: resource_availability rows that overlap [now, now + 1 min)
  *   { resource_type: 'simulator'|'room', resource_key, busy_from, busy_until, source: 'class'|'event', source_id }.
  */
@@ -71,7 +71,7 @@ export async function loadLive(ref, nowMs, signal) {
           supabase
             .from('attendance')
             .select(
-              'id, user_id, person_role, source_kind, source_id, starts_at, ends_at, simulators, checked_in_at',
+              'id, user_id, person_role, source_kind, source_id, starts_at, ends_at, rooms, simulators, room_name, checked_in_at',
               selectOpts
             )
             .eq('university', ref.university)
@@ -109,7 +109,9 @@ export function scopeLive(rawLive, ref) {
       source_id: row.source_id,
       starts_at: row.starts_at,
       ends_at: row.ends_at,
+      rooms: Array.isArray(row.rooms) ? row.rooms : [],
       simulators: Array.isArray(row.simulators) ? row.simulators : [],
+      room_name: row.room_name ?? null,
       checked_in_at: row.checked_in_at,
     })),
     busyNow: (rawLive.busyNow || []).map((row) => ({

@@ -11,6 +11,7 @@ import { computeStudents } from '../metrics/students.js';
 import { computeClasses } from '../metrics/classes.js';
 import { computeSimulators } from '../metrics/simulators.js';
 import { computeGuests } from '../metrics/guests.js';
+import { computeRooms } from '../metrics/rooms.js';
 import { computeLive } from '../metrics/live.js';
 import { computeFeedback } from '../metrics/feedback.js';
 import { computeOverview } from '../metrics/overview.js';
@@ -244,9 +245,11 @@ test('right now: people checked in to bookings that are still on; simulators of 
   const live = computeLive(rawLive, ref, NOW, null);
   assert.deepEqual(live.inCenter, { total: 4, byRole: { student: 3, teacher: 0, resident: 0, guest: 1, admin: 0 } });
   assert.equal(live.simulators.inUse, 1);
+  // A running booking with check-ins is booked as well as in use (spec §9.5), even though the
+  // calendar read (busyNow) is empty here.
   assert.deepEqual(
-    live.simulators.items.filter((item) => item.state !== 'free').map((item) => [item.number, item.state, item.sinceMs]),
-    [['2', 'in_use', localMs('2026-06-20 11:00')]]
+    live.simulators.items.filter((item) => item.state !== 'free').map((item) => [item.number, item.state, item.sinceMs, item.bookedUntilMs]),
+    [['2', 'in_use_booked', localMs('2026-06-20 11:00'), localMs('2026-06-20 13:00')]]
   );
 });
 
@@ -356,8 +359,12 @@ test('demo data: check-ins and feedback in the shapes of the loaders (H6, H7 fee
   const live = makeDemoLive(now);
   assert.ok(live.attendanceNow.length > 0, 'the demo day has people checked in right now');
   assert.deepEqual(keys(live.attendanceNow), [
-    'checked_in_at', 'ends_at', 'id', 'person_role', 'simulators', 'source_id', 'source_kind', 'starts_at', 'user_id',
+    'checked_in_at', 'ends_at', 'id', 'person_role', 'room_name', 'rooms', 'simulators', 'source_id', 'source_kind',
+    'starts_at', 'user_id',
   ]);
+  // Rooms from check-ins and the live room states have something to show in the demo.
+  const demoLive = computeLive({ nowMs: now, ...live }, demoRef, now, null);
+  assert.ok(demoLive.rooms.inUseNow > 0 && demoLive.rooms.busy.some((room) => room.checkedIn > 0));
 
   const ds = buildDataset(raw, demoRef, now);
   assert.equal(ds.quality.attendance.invalid, 0);
@@ -367,4 +374,99 @@ test('demo data: check-ins and feedback in the shapes of the loaders (H6, H7 fee
   const visitors = computeVisitors(ds, demoRef, recent);
   assert.equal(sum(visitors.byRole, 'visits'), visitors.totals.visits);
   assert.ok(computeFeedback(ds, demoRef, recent).totals.avgRating >= 1);
+  const demoRooms = computeRooms(ds, demoRef, recent).attendance;
+  assert.ok(demoRooms.ranking.length > 0 && demoRooms.notRecorded > 0, 'ranking and "room not recorded" both occur');
+});
+
+// ---------------------------------------------------------------------------
+// Rooms from check-ins (spec §9.5)
+// ---------------------------------------------------------------------------
+
+test('rooms: people checked in by the room tapped; manual entries; "room not recorded"; sessions and hours', () => {
+  const ds = build({
+    schedules: [pinnedClass()],
+    attendance: [
+      // class-1, one room (A2-06): two taps there, one manual entry → A2-06.
+      attendanceRow('s1', { id: 'r1' }),
+      attendanceRow('s2', { id: 'r2', room_name: ' A2-06 ' }), // trimmed like the rest of the pipeline
+      attendanceRow('s3', { id: 'r3', room_name: null, method: 'manual' }),
+      // ev-two: two rooms, 9:00–19:00 (10 h, credited 8 h).
+      ...[['s4', 'A2-19'], ['s5', 'C2-04'], ['s6', null]].map(([userId, roomName], i) => attendanceRow(userId, {
+        id: `e${i}`, source_kind: 'event', source_id: 'ev-two', rooms: ['A2-19', 'C2-04'], room_name: roomName,
+        method: roomName ? 'nfc' : 'manual', starts: '2026-06-16 09:00', ends: '2026-06-16 19:00',
+      })),
+      // A room the centre no longer lists → "unlisted", like an old booking room.
+      attendanceRow('t1', { id: 'u1', person_role: 'teacher', source_id: 'class-old', rooms: ['Debriefing'], room_name: 'Debriefing', starts: '2026-06-17 10:00', ends: '2026-06-17 11:00' }),
+      // July: another period.
+      attendanceRow('s1', { id: 'jul', source_id: 'class-jul', starts: '2026-07-01 10:00', ends: '2026-07-01 11:00' }),
+    ],
+  });
+  const rooms = computeRooms(ds, ref, june);
+  const row = (name) => rooms.perRoom.find((item) => item.name === name);
+  const figures = (item) => [item.checkedIn, item.sessionsAttended, item.attendedHours];
+  assert.deepEqual(figures(row('A2-06')), [3, 1, 2]);
+  assert.deepEqual(figures(row('A2-19')), [1, 1, 8]);
+  assert.deepEqual(figures(row('C2-04')), [1, 1, 8]);
+  assert.deepEqual(rooms.attendance, {
+    checkedIn: 7,
+    sessionsAttended: 3,
+    notRecorded: 1, // the manual entry of the two-room event
+    roomsWithCheckIns: 3,
+    ranking: [
+      { id: 'room-a206', name: 'A2-06', checkedIn: 3, sessionsAttended: 1, attendedHours: 2 },
+      { id: 'room-a219', name: 'A2-19', checkedIn: 1, sessionsAttended: 1, attendedHours: 8 },
+      { id: 'room-c204', name: 'C2-04', checkedIn: 1, sessionsAttended: 1, attendedHours: 8 },
+    ],
+    unlisted: [{ name: 'Debriefing', checkedIn: 1, sessionsAttended: 1, attendedHours: 1 }],
+    sinceMs: localMs('2026-06-15 10:00'),
+  });
+  // People per room + not recorded + unlisted = every check-in of the period.
+  assert.equal(
+    sum(rooms.perRoom, 'checkedIn') + rooms.attendance.notRecorded + sum(rooms.attendance.unlisted, 'checkedIn'),
+    rooms.attendance.checkedIn
+  );
+  // The booking figures are untouched: class-1 still books A2-06 for 2 h.
+  assert.equal(row('A2-06').bookedHours, 2);
+  assert.deepEqual(computeRooms(build({}), ref, june).attendance.ranking, []);
+});
+
+test('right now, rooms and simulators: booked = a booking covers now; in use = a running booking with check-ins; free = not booked', () => {
+  const at = (time) => localIso(`2026-06-20 ${time}`);
+  const busy = (type, key, from, until, sourceId) => ({
+    resource_type: type, resource_key: key, busy_from: at(from), busy_until: at(until), source: 'class', source_id: sourceId,
+  });
+  const checkIn = (id, userId, sourceId, rooms, roomName, simulators, starts = '11:00', ends = '13:00') => ({
+    id, user_id: userId, person_role: 'student', source_kind: 'class', source_id: sourceId,
+    starts_at: at(starts), ends_at: at(ends), rooms, room_name: roomName, simulators, checked_in_at: at(starts),
+  });
+  const live = computeLive({
+    nowMs: NOW,
+    centerSessionsToday: [],
+    openSimSessions: [],
+    busyNow: [
+      busy('room', 'A2-06', '11:00', '13:00', 'b-attended'),
+      busy('simulator', '2', '11:00', '13:00', 'b-attended'),
+      busy('room', 'A2-19', '11:30', '12:30', 'b-empty'), // booked, nobody here yet
+      busy('simulator', '3', '11:30', '12:30', 'b-empty'),
+    ],
+    attendanceNow: [
+      checkIn('a', 's1', 'b-attended', ['A2-06'], 'A2-06', ['2']),
+      checkIn('b', 's2', 'b-attended', ['A2-06'], null, ['2']), // manual: the booking's only room
+      checkIn('c', 's3', 'b-attended', ['A2-06'], 'A2-06', ['2']),
+      // Early check-in to a booking that has not started: in the centre, but no room in use.
+      { ...checkIn('d', 's4', 'b-later', ['C2-04'], 'C2-04', ['4'], '12:20', '13:20'), checked_in_at: at('11:55') },
+    ],
+  }, ref, NOW, null);
+
+  assert.deepEqual(
+    live.rooms.busy.map((room) => [room.name, room.state, room.checkedIn]),
+    [['A2-06', 'in_use', 3], ['A2-19', 'booked', 0]]
+  );
+  assert.deepEqual([live.rooms.bookedNow, live.rooms.inUseNow, live.rooms.freeNow], [2, 1, 1]);
+  assert.deepEqual(
+    live.simulators.items.map((item) => [item.number, item.state]),
+    [['X1', 'free'], ['2', 'in_use_booked'], ['3', 'booked'], ['4', 'free']]
+  );
+  assert.deepEqual([live.simulators.inUse, live.simulators.bookedNow], [1, 2]);
+  assert.equal(live.inCenter.total, 4);
 });

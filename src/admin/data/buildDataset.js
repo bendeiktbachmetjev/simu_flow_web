@@ -117,7 +117,10 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
   // Room check-ins. One attendance row = one visit (the booking's length, at most 8 h). On a day
   // where a person has a check-in, their entrance taps of that day are left out, so nobody is
   // counted twice while old and new apps are both in use.
-  const { items: attendance, byBooking, stats: attendanceStats } = cleanAttendance(raw.attendance, { roleByUserId });
+  const { items: attendance, byBooking, stats: attendanceStats } = cleanAttendance(raw.attendance, {
+    roleByUserId,
+    roomByName: ref?.roomByName,
+  });
   const checkedInDays = new Set(attendance.map((item) => `${item.userId}|${item.dayKey}`));
   const replacedTapMs = [];
   const keptTapVisits = tapVisits.filter((visit) => {

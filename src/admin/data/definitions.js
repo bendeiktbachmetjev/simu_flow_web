@@ -13,13 +13,13 @@ const ROOMS_HEAT =
 const OVER_TIME =
   'Visits by day, week or month of the session (a website sign-up: of the sign-up). A person active in two buckets is counted once in each.';
 const LIVE_NOW =
-  'Inside = people checked in to a class or event that has not ended yet. In use = the simulators of a running class or event that someone checked in to. Booked = a class or event reserves it at this minute. Rooms come from bookings.';
+  'Booked = a class or event covers this minute. In use = a running class or event that lists the simulator or room and has at least one check-in (a booked room nobody has checked in to yet is only booked). Free = not booked. Inside = people checked in to a class or event that has not ended yet.';
 
 export const DEFINITIONS = {
   // --- Right now (Overview strip, Simulators live card) --------------------------------------
   liveNow: {
     short: LIVE_NOW,
-    long: 'People check in by holding their phone to the NFC tag of the room. Older app versions still record entrance taps and simulator sessions; those count too, but a tap-in older than 8 hours, or a simulator session older than 4 hours, is treated as a forgotten tap-out and not shown as running.',
+    long: 'People check in by holding their phone to the NFC tag of the room. Older app versions still record entrance taps and simulator sessions: an open simulator session also shows the simulator as in use, even when nothing is booked. A tap-in older than 8 hours, or a simulator session older than 4 hours, is treated as a forgotten tap-out and not shown as running.',
   },
 
   // --- Overview: headline numbers ------------------------------------------------------------
@@ -121,9 +121,16 @@ export const DEFINITIONS = {
   // --- Rooms ----------------------------------------------------------------------------------------
   roomsSource: {
     short:
-      'Everything here comes from calendar bookings (classes + events). People check in at the NFC tag of a room, but a booking counts whether or not anyone came.',
+      'Occupancy, the heatmap and the ranking come from calendar bookings (classes + events), whether or not anyone came. "Rooms by people checked in" comes from check-ins at the room’s NFC tag.',
   },
-  roomsFreeNow: { short: 'From bookings.' },
+  roomsFreeNow: {
+    short: 'Booked = a class or event covers this minute. In use = it has started and someone checked in. Free = not booked.',
+  },
+  roomsAttendance: {
+    short:
+      'People checked in = check-ins at the room’s tag. Sessions attended = classes and events that list the room and had at least one check-in. Attended hours = their booked length, at most 8 h each.',
+    long: 'Older records have no room for a visit, so these figures begin with the first check-in. A check-in the organiser added by hand counts for the session’s room when it has only one; otherwise it is shown as "room not recorded". Rooms that no longer exist are listed as unlisted.',
+  },
   roomOccupancy: {
     short: 'Overlapping bookings of one room are merged; hours outside Mon–Fri 08–20 are not counted.',
     template:

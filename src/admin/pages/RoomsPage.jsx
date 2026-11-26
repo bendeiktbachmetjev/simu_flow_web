@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, CalendarClock, DoorOpen, ListOrdered, RefreshCw, Table2, Users } from 'lucide-react';
+import { BarChart3, CalendarClock, DoorOpen, ListOrdered, RefreshCw, Table2, UserCheck, Users } from 'lucide-react';
 import {
   BarList,
   BusyRegion,
@@ -52,10 +52,13 @@ const ROUND_ICON_ON =
 const LIVE_PILL = 'inline-flex items-center gap-2 h-8 px-3 rounded-full bg-[#E64164]/8 text-xs font-bold text-[#414141]';
 const BUSY_CHIP =
   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border bg-[#78003F]/10 text-[#78003F] border-[#78003F]/40';
+// Booked but nobody checked in yet: the outline look of a planned booking.
+const BOOKED_CHIP =
+  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border-[1.5px] bg-[#FFFFFF] text-[#78003F] border-[#78003F]/50';
 const COUNT_BADGE = 'px-3 py-1.5 rounded-full text-xs font-semibold bg-[#DCDCDC]/30 text-[#414141]/70';
 const QUIET_LINE = 'text-xs font-medium text-[#414141]/75';
 
-const BOOKING_KIND = { class: 'Class', event: 'Guest event' };
+const BOOKING_KIND = { class: 'Class', event: 'Event' };
 
 const EN_DASH_GAP = ' – ';
 
@@ -104,17 +107,25 @@ const roomRowsOf = (data) => {
     daysUsed: room.daysUsed,
     classHours: room.classHours,
     eventHours: room.eventHours,
+    checkedIn: room.checkedIn,
+    sessionsAttended: room.sessionsAttended,
+    attendedHours: room.attendedHours,
   }));
-  if (data.unlisted) {
+  const unlistedAttendance = data.attendance.unlisted;
+  const sumOf = (list, key) => list.reduce((total, row) => total + row[key], 0);
+  if (data.unlisted || unlistedAttendance.length > 0) {
     rows.push({
       key: 'unlisted',
       name: 'Unlisted rooms',
-      bookedHours: data.unlisted.bookedHours,
+      bookedHours: data.unlisted?.bookedHours ?? 0,
       occupancyPct: null,
-      bookings: data.unlisted.bookings,
+      bookings: data.unlisted?.bookings ?? 0,
       daysUsed: null,
       classHours: null,
       eventHours: null,
+      checkedIn: sumOf(unlistedAttendance, 'checkedIn'),
+      sessionsAttended: sumOf(unlistedAttendance, 'sessionsAttended'),
+      attendedHours: Math.round(sumOf(unlistedAttendance, 'attendedHours') * 10) / 10,
       muted: true,
     });
   }
@@ -128,6 +139,23 @@ const SLOT_COLUMNS = [
   { key: 'slot', header: 'Time slot', type: 'text' },
   { key: 'bookedHours', header: 'Booked room-hours', type: 'hours' },
   { key: 'occupancyPct', header: 'Occupancy', type: 'pct' },
+];
+
+// Rooms from check-ins: "Room not recorded" = manual entries of a booking with several rooms.
+const attendanceRowsOf = (data) => {
+  const rows = data.attendance.ranking.map((room) => ({ key: room.id, ...room }));
+  data.attendance.unlisted.forEach((room) => rows.push({ key: `unlisted-${room.name}`, ...room, name: `${room.name} (unlisted)`, muted: true }));
+  if (data.attendance.notRecorded > 0) {
+    rows.push({ key: 'not-recorded', name: 'Room not recorded', checkedIn: data.attendance.notRecorded, sessionsAttended: null, attendedHours: null, muted: true });
+  }
+  return rows;
+};
+
+const ATTENDANCE_COLUMNS = [
+  { key: 'name', header: 'Room', type: 'text' },
+  { key: 'checkedIn', header: 'People checked in', type: 'int' },
+  { key: 'sessionsAttended', header: 'Sessions attended', type: 'int' },
+  { key: 'attendedHours', header: 'Attended hours', type: 'hours' },
 ];
 
 const ROOM_COLUMNS = [
@@ -159,6 +187,9 @@ const CSV_ROOM_COLUMNS = [
   { key: 'daysUsed', header: 'days_used', type: 'int' },
   { key: 'classHours', header: 'hours_from_classes', type: 'num' },
   { key: 'eventHours', header: 'hours_from_events', type: 'num' },
+  { key: 'checkedIn', header: 'people_checked_in', type: 'int' },
+  { key: 'sessionsAttended', header: 'sessions_attended', type: 'int' },
+  { key: 'attendedHours', header: 'attended_hours', type: 'num' },
 ];
 
 const CSV_KIND_COLUMNS = [
@@ -192,7 +223,8 @@ function LoadingBox({ height }) {
 }
 
 // ---------------------------------------------------------------------------
-// 0 · Free right now (live, from bookings; never printed)
+// 0 · Free right now (live; never printed). Booked = a booking covers now; in use = a running
+// booking of the room has check-ins; free = not booked.
 // ---------------------------------------------------------------------------
 
 function FreeNowCard({ live, next30 }) {
@@ -215,10 +247,14 @@ function FreeNowCard({ live, next30 }) {
     detail = <p className="text-sm font-semibold text-[#414141]/80">All {fmt.int(rooms.total)} rooms are free</p>;
   } else {
     detail = (
-      <ul aria-label="Rooms booked right now" className="flex flex-wrap gap-2">
+      <ul aria-label="Rooms booked or in use right now" className="flex flex-wrap gap-2">
         {shownBusy.map((room) => (
-          <li key={room.name} className={BUSY_CHIP}>
-            {room.name} · until {untilText(room.untilMs, data.updatedAt)} · {BOOKING_KIND[room.kind] ?? BOOKING_KIND.class}
+          <li key={room.name} className={room.state === 'in_use' ? BUSY_CHIP : BOOKED_CHIP}>
+            {room.state === 'in_use' && (
+              <span aria-hidden="true" className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#E64164]" />
+            )}
+            {room.name} · {room.state === 'in_use' ? `in use · ${plural(room.checkedIn, 'person', 'people')} checked in` : 'booked'}
+            {' · '}until {untilText(room.untilMs, data.updatedAt)} · {BOOKING_KIND[room.kind] ?? BOOKING_KIND.class}
           </li>
         ))}
         {hiddenBusy > 0 && (
@@ -543,6 +579,98 @@ function RoomRanking({ first, data, period }) {
 }
 
 // ---------------------------------------------------------------------------
+// 3b · Rooms by people checked in (attendance)
+// ---------------------------------------------------------------------------
+
+function RoomAttendance({ first, data, period }) {
+  const [view, setView] = useState('bars');
+  const { printing } = usePrintMode();
+  const attendance = data?.attendance ?? null;
+  const rows = useMemo(() => (data ? attendanceRowsOf(data) : []), [data]);
+  const ready = !first && Boolean(attendance) && attendance.checkedIn > 0;
+  const tableView = ready && view === 'table';
+  const showBars = ready && (!tableView || printing);
+  const ToggleIcon = tableView ? BarChart3 : Table2;
+  const unlistedPeople = attendance ? attendance.unlisted.reduce((total, room) => total + room.checkedIn, 0) : 0;
+
+  const toggle = ready ? (
+    <button
+      type="button"
+      aria-pressed={tableView}
+      aria-label="View as table"
+      title={tableView ? 'View as bars' : 'View as table'}
+      onClick={() => setView(tableView ? 'bars' : 'table')}
+      className={`${tableView ? ROUND_ICON_ON : ROUND_ICON} ${RING}`}
+    >
+      <ToggleIcon className="w-4 h-4" aria-hidden="true" />
+    </button>
+  ) : null;
+
+  return (
+    <Card padding="lg" className="min-w-0">
+      <CardHeader title="Rooms by people checked in" icon={UserCheck} hintKey="roomsAttendance" right={toggle} />
+      {first && <LoadingBox height={RANKING_MIN_HEIGHT / 2} />}
+      {!first && !ready && (
+        <EmptyState
+          icon={UserCheck}
+          title={`Nobody checked in at a room ${spanText(period)}`}
+          hint={
+            attendance?.sinceMs
+              ? `Check-ins are recorded from ${fmt.date(attendance.sinceMs)} on.`
+              : 'Check-ins start with the first tap on a room tag.'
+          }
+          action="widen"
+          minHeight={RANKING_MIN_HEIGHT / 2}
+        />
+      )}
+      {showBars && (
+        <>
+          <p className="mb-3 text-sm font-medium text-[#414141]/75">
+            <strong className="font-extrabold text-[#414141]">{plural(attendance.checkedIn, 'check-in', 'check-ins')}</strong>
+            {` in ${plural(attendance.sessionsAttended, 'session', 'sessions')} · ${plural(attendance.roomsWithCheckIns, 'room', 'rooms')}`}
+          </p>
+          <BarList
+            items={attendance.ranking.map((room) => ({
+              key: room.id,
+              label: room.name,
+              value: room.checkedIn,
+              sub: `${plural(room.sessionsAttended, 'session', 'sessions')} · ${fmt.hours(room.attendedHours)} attended`,
+            }))}
+            format="int"
+            unit="checked in"
+            maxRows={TOP_ROOMS}
+            emptyText="No listed room has check-ins in this period"
+          />
+          {(attendance.notRecorded > 0 || unlistedPeople > 0) && (
+            <p className={`mt-4 ${QUIET_LINE}`}>
+              {[
+                attendance.notRecorded > 0
+                  ? `Room not recorded: ${plural(attendance.notRecorded, 'person', 'people')} added by hand to a session with several rooms`
+                  : null,
+                unlistedPeople > 0 ? `unlisted rooms: ${plural(unlistedPeople, 'person', 'people')}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              .
+            </p>
+          )}
+        </>
+      )}
+      {ready && (
+        <div className={tableView ? 'print:mt-4' : 'hidden print:block print:mt-4'}>
+          <DataTable
+            columns={ATTENDANCE_COLUMNS}
+            rows={rows}
+            maxHeight={printing ? null : 480}
+            caption="Rooms by people checked in"
+          />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 4 · Who books rooms
 // ---------------------------------------------------------------------------
 
@@ -660,6 +788,10 @@ export default function RoomsPage() {
             <div className="lg:col-span-4 min-w-0">
               <WhoBooksRooms first={first} data={data} />
             </div>
+          </Rise>
+
+          <Rise ready={ready} index={4} className="mt-6">
+            <RoomAttendance first={first} data={data} period={period} />
           </Rise>
         </BusyRegion>
       )}
