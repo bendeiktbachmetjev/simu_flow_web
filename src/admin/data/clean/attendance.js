@@ -192,7 +192,7 @@ export const attendanceVisits = (items) =>
 
 // Simulator use from attended bookings: one item per (booking with at least one attendee,
 // credited simulator). Its time is the booking's credited window; `people` = the attendance rows
-// credited with that simulator (person-sessions). Numbers that match no current simulator are
+// credited with that simulator (person-sessions); `personMinutes` = people × that window. Numbers that match no current simulator are
 // counted in `unknownSimRefs` and left out, like sessions of foreign simulators.
 export const buildSimUse = (byBooking, ref) => {
   const simUse = [];
@@ -214,6 +214,9 @@ export const buildSimUse = (byBooking, ref) => {
         endMs: booking.creditEndMs,
         durationMin: round1((booking.creditEndMs - booking.startMs) / MIN_MS),
         people: booking.perSimulator.get(number) || 0,
+        // Person-hours (spec §9.10): every person credited with this simulator, the booking's
+        // credited length each — 1 h with 3 people = 3 person-hours (but 1 device hour).
+        personMinutes: (booking.perSimulator.get(number) || 0) * ((booking.creditEndMs - booking.startMs) / MIN_MS),
         dayKey: dayKeyOf(booking.startMs),
         segments: msToSegments(booking.startMs, booking.creditEndMs),
       });

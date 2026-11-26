@@ -28,7 +28,7 @@ const SECTION = 'simulators';
 const RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40';
 const ROUND_ICON = `w-8 h-8 flex items-center justify-center rounded-full border border-[#DCDCDC] text-[#414141]/70 hover:bg-[#DCDCDC]/20 transition-colors ${RING}`;
 
-const KPI_GRID = 'grid grid-cols-2 gap-3 md:gap-6 xl:grid-cols-4 print:grid-cols-4 print:gap-2';
+const KPI_GRID = 'grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-3 xl:grid-cols-5 print:grid-cols-5 print:gap-2';
 
 // The 700 px print layout is set by script, so breakpoints (which follow the window) cannot
 // stack the two lower cards on their own; a bare Cmd+P is covered by the print: classes.
@@ -60,6 +60,7 @@ const SIMULATOR_COLUMNS = [
   { key: 'simulator', header: 'Simulator', type: 'text' },
   { key: 'sessions', header: 'Sessions', type: 'int' },
   { key: 'hours', header: 'Used', type: 'hours' },
+  { key: 'personHours', header: 'Person-hours', type: 'hours' },
   { key: 'bookedHours', header: 'Booked', type: 'hours' },
   { key: 'utilisationPct', header: 'In use', type: 'pct' },
   { key: 'idleHours', header: 'Idle', type: 'hours' },
@@ -84,6 +85,7 @@ const CSV_SIMULATORS = [
   { key: 'name', header: 'name', type: 'text' },
   { key: 'sessions', header: 'sessions', type: 'int' },
   { key: 'hours_used', header: 'hours_used', type: 'num' },
+  { key: 'person_hours', header: 'person_hours', type: 'num' },
   { key: 'hours_booked', header: 'hours_booked', type: 'num' },
   { key: 'hours_available', header: 'hours_available', type: 'num' },
   { key: 'utilisation_pct', header: 'utilisation_pct', type: 'pct' },
@@ -323,6 +325,7 @@ export default function SimulatorsPage() {
         simulator: row.label,
         sessions: row.sessions,
         hours: row.hours,
+        personHours: row.personHours,
         bookedHours: row.bookedHours,
         utilisationPct: row.utilisationPct,
         idleHours: row.idleHours,
@@ -333,6 +336,7 @@ export default function SimulatorsPage() {
         simulator: row.label,
         sessions: null,
         hours: null,
+        personHours: null,
         bookedHours: row.bookedHours,
         utilisationPct: null,
         idleHours: null,
@@ -344,6 +348,7 @@ export default function SimulatorsPage() {
       simulator: 'All current simulators',
       sessions: data.totals.sessions,
       hours: data.totals.hours,
+      personHours: data.totals.personHours,
       bookedHours: data.totals.bookedHours,
       utilisationPct: data.totals.utilisationPct,
       idleHours: data.totals.idleHours,
@@ -422,6 +427,7 @@ export default function SimulatorsPage() {
             name: row.name,
             sessions: row.sessions,
             hours_used: row.hours,
+            person_hours: row.personHours,
             hours_booked: row.bookedHours,
             hours_available: row.availableHours,
             utilisation_pct: row.utilisationPct,
@@ -569,6 +575,16 @@ export default function SimulatorsPage() {
                 }
                 delta={delta((d) => d.totals.sessions)}
                 compareLabel={compareLabel}
+                firstLoad={firstLoad}
+              />
+              <KpiTile
+                label="Person-hours"
+                value={totals?.personHours ?? null}
+                format="hours"
+                sub={totals ? `${fmt.hours(totals.hours)} on the simulators themselves` : null}
+                delta={delta((d) => d.totals.personHours)}
+                compareLabel={compareLabel}
+                hintKey="personHours"
                 firstLoad={firstLoad}
               />
             </div>

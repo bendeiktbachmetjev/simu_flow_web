@@ -5,6 +5,9 @@
 //     merged, so a group counts once. `sessions` = person-sessions: check-ins × their simulators.
 //   old NFC sessions on a simulator tag — measured device time, cleaned as before.
 // Time that both sources cover is counted once.
+//   person-hours = for every check-in and every simulator of its booking, the booking's credited
+//                  length; an old NFC session adds its own length (one person). Not a load
+//                  figure: 1 h with 3 people = 1 device hour, 3 sessions, 3 person-hours.
 //   utilisation % = use inside Mon–Fri open hours ÷ open hours up to now
 //   booked %      = class + event reservations (merged per simulator, open hours, up to now)
 //                   ÷ the same open hours
@@ -65,6 +68,8 @@ export const computeSimulators = (ds, ref, period) => {
   const availableMin = open.minutesPerResource;
 
   const { rows: series, indexOf } = makeSeries(period, ['sessions']);
+  const bucketPersonMinutes = series.map(() => 0);
+  let personMinTotal = 0;
   const bucketMinutes = series.map(() => 0);
   const bucketOpenMinutes = series.map(() => 0);
   const bucketBookedMinutes = series.map(() => 0);
@@ -78,7 +83,7 @@ export const computeSimulators = (ds, ref, period) => {
   const stats = new Map(
     simulators.map((simulator) => [
       simulator.id,
-      { sessions: 0, minutes: 0, openSegs: [], lastUsedMs: null, bookedSegs: [], sessionSegs: [], useItems: [] },
+      { sessions: 0, minutes: 0, personMinutes: 0, openSegs: [], lastUsedMs: null, bookedSegs: [], sessionSegs: [], useItems: [] },
     ])
   );
   const durations = [];
@@ -98,6 +103,8 @@ export const computeSimulators = (ds, ref, period) => {
     const openSegs = insideOpenHours(exactSegments(session));
     entry.sessions += 1;
     entry.minutes += minutes;
+    entry.personMinutes += minutes; // one person per old NFC session
+    personMinTotal += minutes;
     entry.openSegs.push(...openSegs);
     entry.sessionSegs.push(...exactSegments(session));
     durations.push(session.durationMin);
@@ -108,6 +115,7 @@ export const computeSimulators = (ds, ref, period) => {
     if (index < 0) return;
     addTo(series[index], 'sessions', 1);
     bucketMinutes[index] += minutes;
+    bucketPersonMinutes[index] += minutes;
     bucketOpenMinutes[index] += sumMinutes(openSegs);
   });
 
@@ -121,10 +129,15 @@ export const computeSimulators = (ds, ref, period) => {
     if (!inPeriod(item.startMs, period)) return;
     entry.useItems.push(item);
     entry.sessions += item.people;
+    entry.personMinutes += item.personMinutes;
     sessionCount += item.people;
+    personMinTotal += item.personMinutes;
     durations.push(item.durationMin);
     const index = indexOf(item.startMs);
-    if (index >= 0) addTo(series[index], 'sessions', item.people);
+    if (index >= 0) {
+      addTo(series[index], 'sessions', item.people);
+      bucketPersonMinutes[index] += item.personMinutes;
+    }
   });
   // Per simulator: the merged booking time, minus what an old NFC session already covers.
   stats.forEach((entry) => {
@@ -218,6 +231,7 @@ export const computeSimulators = (ds, ref, period) => {
           label: simulator.label,
           sessions: entry.sessions,
           hours: hoursOf(entry.minutes),
+          personHours: hoursOf(entry.personMinutes),
           hoursInOpen: hoursOf(openMinutes),
           availableHours: hoursOf(availableMin),
           utilisationPct: pct(openMinutes, availableMin),
@@ -236,6 +250,7 @@ export const computeSimulators = (ds, ref, period) => {
   series.forEach((row, index) => {
     const future = row.isFuture;
     row.hours = future ? null : hoursOf(bucketMinutes[index]);
+    row.personHours = future ? null : hoursOf(bucketPersonMinutes[index]);
     row.bookedHours = future ? null : hoursOf(bucketBookedMinutes[index]);
     row.hoursInOpen = future ? null : hoursOf(bucketOpenMinutes[index]);
     row.utilisationPct = future ? null : pct(bucketOpenMinutes[index], bucketAvailableMinutes[index]);
@@ -290,6 +305,7 @@ export const computeSimulators = (ds, ref, period) => {
       activeSimulators,
       sessions: sessionCount,
       hours: hoursOf(totalMin),
+      personHours: hoursOf(personMinTotal),
       hoursInOpen: hoursOf(openMinTotal),
       availableHours: hoursOf(availableTotalMin),
       utilisationPct: pct(openMinTotal, availableTotalMin),

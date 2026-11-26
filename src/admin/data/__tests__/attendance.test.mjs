@@ -470,3 +470,48 @@ test('right now, rooms and simulators: booked = a booking covers now; in use = a
   assert.deepEqual([live.simulators.inUse, live.simulators.bookedNow], [1, 2]);
   assert.equal(live.inCenter.total, 4);
 });
+
+// ---------------------------------------------------------------------------
+// Person-hours per simulator (spec §9.10)
+// ---------------------------------------------------------------------------
+
+test('person-hours: 1 h with 3 people on one simulator = 1 device hour, 3 sessions, 3 person-hours', () => {
+  const oneHour = { simulators: ['2'], starts: '2026-06-15 10:00', ends: '2026-06-15 11:00' };
+  const ds = build({
+    schedules: [pinnedClass({ start_time: '10:00:00', end_time: '11:00:00', simulators: ['2'] })],
+    attendance: ['s1', 's2', 's3'].map((userId, i) => attendanceRow(userId, { id: `p${i}`, ...oneHour })),
+  });
+  const out = computeSimulators(ds, ref, week);
+  const row = out.perSimulator.find((item) => item.number === '2');
+  assert.deepEqual([row.hours, row.sessions, row.personHours], [1, 3, 3]);
+  // The use % stays device time: 1 h of the week's 60 open hours, not 3 h.
+  assert.deepEqual([row.hoursInOpen, row.utilisationPct], [1, 1.7]);
+  assert.deepEqual([out.totals.hours, out.totals.sessions, out.totals.personHours], [1, 3, 3]);
+});
+
+test('person-hours: two simulators each get the full time, the 8 h cap, old NFC sessions, unknown numbers left out', () => {
+  const ds = build({
+    schedules: [pinnedClass()], // 10–12, simulators 2 + 3
+    attendance: [
+      attendanceRow('s1', { id: 'two-a' }),
+      attendanceRow('s2', { id: 'two-b' }),
+      // A 30-hour event on simulator 4: each person is credited 8 h.
+      attendanceRow('s3', { id: 'long', source_kind: 'event', source_id: 'ev-long', simulators: ['4', '9'], starts: '2026-06-16 09:00', ends: '2026-06-17 15:00' }),
+    ],
+    // Old NFC session (older app): its own cleaned length, one person.
+    simSessions: [simSession('sim-x1', 's5', '2026-06-17 10:00', '2026-06-17 10:45', 'ss-old')],
+  });
+  const out = computeSimulators(ds, ref, week);
+  const byNumber = Object.fromEntries(out.perSimulator.map((item) => [item.number, item]));
+  assert.deepEqual([byNumber['2'].hours, byNumber['2'].personHours], [2, 4]); // 2 people × 2 h
+  assert.deepEqual([byNumber['3'].hours, byNumber['3'].personHours], [2, 4]);
+  assert.deepEqual([byNumber['4'].hours, byNumber['4'].personHours], [8, 8]); // capped at 8 h
+  assert.deepEqual([byNumber.X1.sessions, byNumber.X1.personHours], [1, 0.8]); // 45 min
+  assert.equal(byNumber['9'], undefined, 'simulator 9 does not exist: left out');
+  assert.equal(out.totals.personHours, 16.8);
+  assert.equal(
+    Math.round(out.perSimulator.reduce((total, item) => total + item.personHours, 0) * 10) / 10,
+    out.totals.personHours
+  );
+  assert.equal(Math.round(out.series.reduce((total, item) => total + (item.personHours ?? 0), 0) * 10) / 10, out.totals.personHours);
+});

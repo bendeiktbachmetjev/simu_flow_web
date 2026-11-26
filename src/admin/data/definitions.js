@@ -110,6 +110,11 @@ export const DEFINITIONS = {
   simulatorHoursOverTime: {
     short: 'Hours of attended bookings per simulator (older records: NFC session time), not person-hours.',
   },
+  personHours: {
+    short:
+      'Time each person spent on a simulator: every person checked in to a class or event gets its booked length (at most 8 h) on each of its simulators.',
+    long: 'One hour on a bronchoscope with three people checked in is 1 simulator hour, 3 sessions and 3 person-hours. Person-hours can therefore be larger than simulator hours: they count people, not the device. They are not a load figure — the use % stays based on simulator hours. Older NFC sessions count their own length, one person each.',
+  },
   bookedByClinic: {
     short: 'Booked simulator-hours of a class are credited to every clinic of its teacher.',
   },
