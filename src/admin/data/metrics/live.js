@@ -1,12 +1,17 @@
-// "Right now": who is inside, which simulators run an NFC session, what the calendar
-// reserves at this minute and what is planned for today. Independent of the period.
-//   rawLive = { nowMs, centerSessionsToday, openSimSessions, busyNow } — see loadLive.js
+// "Right now": who is inside, which simulators are in use, what the calendar reserves at this
+// minute and what is planned for today. Independent of the period.
+//   inside  = people checked in to a booking that has not ended yet, plus (older app versions)
+//             people who tapped in at the entrance today and have not tapped out
+//   in use  = simulators of a running booking with at least one person checked in, plus
+//             (older app versions) simulators with an open NFC session
+//   rawLive = { nowMs, centerSessionsToday, openSimSessions, attendanceNow, busyNow } — see loadLive.js
 //   ds      = the cleaned dataset (today's classes and events come from it); may be null
 // Labels never carry a teacher's name: a class reads "Year 3 class", an event its title.
 import { SIM_MAX_MIN, VISIT_MAX_MIN, ROLE_ORDER } from '../constants.js';
 import { dayKeyOf, toMs } from '../period.js';
 import { COURSE_ORDER } from '../normalize.js';
 import { wallMinuteOf } from './shared.js';
+import { attendanceRole } from '../clean/attendance.js';
 
 const MIN_MS = 60000;
 
@@ -83,9 +88,30 @@ const todayPlan = (ds, nowMs) => {
 };
 
 export const computeLive = (rawLive, ref, nowMs, ds) => {
-  // --- people inside: tapped in today, no tap-out yet ------------------------------------------
+  // --- people inside: checked in to a booking that is still on, or tapped in with no tap-out ------
   const byRole = Object.fromEntries(ROLE_ORDER.map((role) => [role, 0]));
   const inside = new Set();
+  const runningBookingSims = new Map(); // simulator number → latest start of a running booking
+  (rawLive?.attendanceNow || []).forEach((row) => {
+    if (!row) return;
+    const startMs = toMs(row.starts_at);
+    const endMs = toMs(row.ends_at);
+    const checkedInMs = toMs(row.checked_in_at);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= nowMs) return;
+    if (Number.isFinite(checkedInMs) && checkedInMs > nowMs + MIN_MS) return;
+    const role = attendanceRole(row, ref?.roleByUserId);
+    if (role && !inside.has(row.user_id)) {
+      inside.add(row.user_id);
+      byRole[role] += 1;
+    }
+    // Simulators count once the booking itself has started.
+    if (startMs > nowMs) return;
+    (Array.isArray(row.simulators) ? row.simulators : []).forEach((number) => {
+      const key = String(number);
+      const known = runningBookingSims.get(key);
+      if (known === undefined || startMs > known) runningBookingSims.set(key, startMs);
+    });
+  });
   (rawLive?.centerSessionsToday || []).forEach((row) => {
     if (!row || (row.exit_time !== null && row.exit_time !== undefined)) return;
     const role = ref?.roleByUserId?.get(row.user_id);
@@ -103,6 +129,12 @@ export const computeLive = (rawLive, ref, nowMs, ds) => {
     if (!stillOpen(startMs, nowMs, SIM_MAX_MIN)) return;
     const known = sinceBySimulator.get(row.simulator_id);
     if (known === undefined || startMs > known) sinceBySimulator.set(row.simulator_id, startMs);
+  });
+  runningBookingSims.forEach((startMs, number) => {
+    const simulator = ref?.simulatorByNumber?.get(number);
+    if (!simulator) return;
+    const known = sinceBySimulator.get(simulator.id);
+    if (known === undefined || startMs > known) sinceBySimulator.set(simulator.id, startMs);
   });
   const bookedSimulators = busyByKey(rawLive?.busyNow, 'simulator', nowMs);
 
@@ -126,7 +158,7 @@ export const computeLive = (rawLive, ref, nowMs, ds) => {
     };
   });
 
-  // --- rooms: bookings only (rooms have no NFC tags) -------------------------------------------
+  // --- rooms: from bookings ----------------------------------------------------------------------
   const bookedRooms = busyByKey(rawLive?.busyNow, 'room', nowMs);
   const busy = (ref?.rooms || [])
     .filter((room) => bookedRooms.has(room.name))

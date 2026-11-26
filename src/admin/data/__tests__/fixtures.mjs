@@ -181,12 +181,53 @@ export const guestReg = (country, affiliation, createdAt, id = nextId('gr')) => 
   created_at: stamp(createdAt),
 });
 
+// One room check-in (public.attendance, migration 046). The booking snapshot defaults to the
+// pinned class of 15 Jun 2026 10:00–12:00 in A2-06 with simulators 2 and 3.
+export const attendanceRow = (userId, fields = {}) => {
+  const { starts, ends, checkedIn, ...rest } = fields;
+  return {
+    id: rest.id || nextId('at'),
+    user_id: userId,
+    person_role: 'student',
+    source_kind: 'class',
+    source_id: 'class-1',
+    title: null,
+    starts_at: stamp(starts ?? '2026-06-15 10:00'),
+    ends_at: stamp(ends ?? '2026-06-15 12:00'),
+    rooms: ['A2-06'],
+    simulators: ['2', '3'],
+    room_name: 'A2-06',
+    checked_in_at: stamp(checkedIn ?? starts ?? '2026-06-15 10:00'),
+    method: 'nfc',
+    ...rest,
+  };
+};
+
+// One anonymous feedback response (migration 047) and its star answers.
+export const feedbackResponse = (fields = {}) => {
+  const { starts, ...rest } = fields;
+  return {
+    id: rest.id || nextId('fb'),
+    source_kind: 'class',
+    source_id: 'class-1',
+    starts_at: stamp(starts ?? '2026-06-15 10:00'),
+    created_on: '2026-06-15',
+    person_role: 'student',
+    ...rest,
+  };
+};
+export const feedbackAnswers = (responseId, ratings) =>
+  ratings.map((rating, i) => ({ response_id: responseId, question_id: `q${i + 1}`, rating }));
+
 export const makeRaw = (overrides = {}) => ({
   centerSessions: [],
   simSessions: [],
   schedules: [],
   events: [],
   guests: [],
+  attendance: [],
+  feedbackResponses: [],
+  feedbackAnswers: [],
   ...overrides,
 });
 

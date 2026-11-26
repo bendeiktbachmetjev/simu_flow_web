@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Ticket } from 'lucide-react';
+import { eventTitleOf } from './model';
 
 const MAX_CHIPS = 8;
 
@@ -12,7 +13,8 @@ const CHIP_CLASS =
 // Every event of the visible period as a clickable chip, so an event that
 // reserves nothing (or has no dates) is still one click away from editing.
 // `events` come from buildPeriodEvents; `unscheduled` are raw event_codes rows
-// with no dates (starts_at null) for the admin's university.
+// with no dates (starts_at null) for the admin's university — older events only: every event
+// is now created with dates, and editing one of these asks for them.
 export default function EventsStrip({ title, events = [], unscheduled = [], onEdit }) {
   // Expansion is remembered for the title it was opened under, so a new day
   // or week starts collapsed again without an effect.
@@ -65,20 +67,17 @@ export default function EventsStrip({ title, events = [], unscheduled = [], onEd
           </span>
           {unscheduled.map(ev => {
             const raw = ev.raw ?? ev; // accept raw rows or already-shaped entries
-            const name = ev.title || raw.event_name || raw.code;
+            const name = ev.title || eventTitleOf(raw);
             return (
               <button
                 key={raw.id ?? ev.id}
                 type="button"
                 className={`${CHIP_CLASS} border-dashed`}
-                title="This event has no dates, so it is not on the calendar"
+                title="This event has no dates, so it is not on the calendar. Open it to set them."
                 onClick={() => onEdit?.(raw)}
               >
                 <Ticket className="w-3 h-3 shrink-0" />
                 <span className="truncate">{name}</span>
-                <span className="font-mono font-semibold tracking-wide opacity-70 shrink-0">
-                  {raw.code}
-                </span>
                 <span className="font-medium text-[#78003F]/60 shrink-0">· no dates</span>
               </button>
             );

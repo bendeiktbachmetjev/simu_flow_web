@@ -1,6 +1,6 @@
 import React from 'react';
 import moment from 'moment';
-import { Headset, Ticket } from 'lucide-react';
+import { Headset, Plus, Ticket } from 'lucide-react';
 import { MAX_VISIBLE_CHIPS, PILL_GRADIENTS, formatTime } from './model';
 
 // Mon … Sun column headers; computed once, the locale never changes at runtime.
@@ -33,7 +33,7 @@ function MonthChip({ item, onOpenDay, onEditEvent, onHoverItem, onLeaveItem }) {
           : { backgroundImage: `linear-gradient(90deg, ${gradient[0]}, ${gradient[1]})` }
       }
       aria-label={`${item.timeLabel} ${
-        isEvent ? `guest event ${item.title}, edit` : `${item.teacher}, open day`
+        isEvent ? `event ${item.title}, edit` : `${item.teacher}, open day`
       }`}
       onMouseEnter={hover}
       onFocus={hover}
@@ -54,7 +54,7 @@ function MonthChip({ item, onOpenDay, onEditEvent, onHoverItem, onLeaveItem }) {
   );
 }
 
-function MonthCell({ day, isFirstInRow, onOpenDay, onEditEvent, onHoverItem, onLeaveItem }) {
+function MonthCell({ day, isFirstInRow, onOpenDay, onEditEvent, onAddEvent, onHoverItem, onLeaveItem }) {
   const visible = day.entries.slice(0, MAX_VISIBLE_CHIPS);
   const more = day.entries.length - visible.length;
   const longDate = moment(day.date, 'YYYY-MM-DD').format('dddd D MMMM');
@@ -77,14 +77,27 @@ function MonthCell({ day, isFirstInRow, onOpenDay, onEditEvent, onHoverItem, onL
         isFirstInRow ? '' : 'border-l border-[#DCDCDC]/40'
       } ${cellBg}`}
     >
-      <button
-        type="button"
-        className={`w-7 h-7 rounded-full flex items-center justify-center self-start text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40 ${numberClass}`}
-        title={`Open ${longDate} in day view`}
-        onClick={() => onOpenDay?.(day.date, null)}
-      >
-        {day.dayNum}
-      </button>
+      <div className="flex items-center justify-between gap-1">
+        <button
+          type="button"
+          className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40 ${numberClass}`}
+          title={`Open ${longDate} in day view`}
+          onClick={() => onOpenDay?.(day.date, null)}
+        >
+          {day.dayNum}
+        </button>
+        {onAddEvent && (
+          <button
+            type="button"
+            className="w-6 h-6 rounded-full flex items-center justify-center text-[#414141]/30 hover:text-[#78003F] hover:bg-[#78003F]/8 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40"
+            title={`Add event on ${longDate}`}
+            aria-label={`Add event on ${longDate}`}
+            onClick={() => onAddEvent(day.date)}
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
 
       {/* Load bar: planned hours that day against an 8-hour day (or the month's busiest day). */}
       {day.loadPercent > 0 && (
@@ -120,8 +133,9 @@ function MonthCell({ day, isFirstInRow, onOpenDay, onEditEvent, onHoverItem, onL
 }
 
 // Month view: Mon–Sun rows of day cells from buildMonthGrid. Day numbers and class
-// chips open the day view; event chips open the edit modal, like the week grid.
-export default function MonthGrid({ grid, onOpenDay, onEditEvent, onHoverItem, onLeaveItem }) {
+// chips open the day view; event chips open the edit modal, like the week grid; the "+" of a
+// cell opens a new event on that day.
+export default function MonthGrid({ grid, onOpenDay, onEditEvent, onAddEvent, onHoverItem, onLeaveItem }) {
   if (!grid) return null;
 
   return (
@@ -152,6 +166,7 @@ export default function MonthGrid({ grid, onOpenDay, onEditEvent, onHoverItem, o
                 isFirstInRow={dayIndex === 0}
                 onOpenDay={onOpenDay}
                 onEditEvent={onEditEvent}
+                onAddEvent={onAddEvent}
                 onHoverItem={onHoverItem}
                 onLeaveItem={onLeaveItem}
               />

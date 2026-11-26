@@ -20,7 +20,9 @@ import {
 import { cleanVisits, compareIds, computeBaseline } from './clean/visits.js';
 import { cleanSimSessions } from './clean/simSessions.js';
 import { buildBookingSegs, buildClasses, buildEvents } from './clean/bookings.js';
-import { inferClassStatus, inferEventStatus } from './clean/classStatus.js';
+import { applyAttendance, inferClassStatus, inferEventStatus } from './clean/classStatus.js';
+import { attendanceVisits, buildSimUse, cleanAttendance } from './clean/attendance.js';
+import { buildFeedback } from './clean/feedback.js';
 
 let lastDatasetId = 0;
 
@@ -62,6 +64,9 @@ const DAY_OF_ROW = {
   schedules: (row) => (row.session_date ? String(row.session_date).slice(0, 10) : null),
   events: (row) => dayOfInstant(row.starts_at),
   guests: (row) => dayOfInstant(row.created_at),
+  // Room check-ins and their feedback belong to the day their booking starts.
+  attendance: (row) => dayOfInstant(row.starts_at),
+  feedbackResponses: (row) => dayOfInstant(row.starts_at),
 };
 
 // Rows dated before the counted window (STATS_START_DATE, see period.js) are split off here,
@@ -106,8 +111,23 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
     fallbackMin: VISIT_FALLBACK_MEDIAN_MIN,
   });
   const visitOptions = { nowMs, medianMin: visitBaseline.medianMin, roleByUserId };
-  const { visits, stats: visitStats, shortTapMs } = cleanVisits(knownRows, visitOptions);
+  const { visits: tapVisits, stats: visitStats, shortTapMs } = cleanVisits(knownRows, visitOptions);
   const { visits: unattributedVisits } = cleanVisits(unknownRows, visitOptions);
+
+  // Room check-ins. One attendance row = one visit (the booking's length, at most 8 h). On a day
+  // where a person has a check-in, their entrance taps of that day are left out, so nobody is
+  // counted twice while old and new apps are both in use.
+  const { items: attendance, byBooking, stats: attendanceStats } = cleanAttendance(raw.attendance, { roleByUserId });
+  const checkedInDays = new Set(attendance.map((item) => `${item.userId}|${item.dayKey}`));
+  const replacedTapMs = [];
+  const keptTapVisits = tapVisits.filter((visit) => {
+    if (!checkedInDays.has(`${visit.userId}|${visit.dayKey}`)) return true;
+    replacedTapMs.push(visit.entryMs);
+    return false;
+  });
+  const visits = [...keptTapVisits, ...attendanceVisits(attendance)].sort(
+    (a, b) => a.entryMs - b.entryMs || compareIds(a.id, b.id)
+  );
 
   const simulatorById = ref?.simulatorById || new Map();
   const scopedSimRows = (raw.simSessions || []).filter((row) => row && simulatorById.has(row.simulator_id));
@@ -125,10 +145,15 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
     roleByUserId,
   });
 
-  const evidence = { visits, simSessions, ref, nowMs };
-  const classes = inferClassStatus(buildClasses(raw.schedules, ref), evidence);
-  const events = inferEventStatus(buildEvents(raw.events, ref), evidence);
+  // Old evidence comes from the old NFC records only (every cleaned entrance tap, simulator
+  // sessions); a check-in makes a booking held on its own (applyAttendance).
+  const evidence = { visits: tapVisits, simSessions, ref, nowMs };
+  const classes = applyAttendance(inferClassStatus(buildClasses(raw.schedules, ref), evidence), 'class', byBooking, nowMs);
+  const events = applyAttendance(inferEventStatus(buildEvents(raw.events, ref), evidence), 'event', byBooking, nowMs);
   const { bookingSegs, removedSimRefs, unlistedRoomRefs } = buildBookingSegs(classes, events, ref);
+  // Simulator use of attended bookings (no measured device time, no "next session cuts" rule).
+  const { simUse, unknownSimRefs } = buildSimUse(byBooking, ref);
+  const feedback = buildFeedback(raw.feedbackResponses, rawInput?.feedbackAnswers);
 
   // First / last recorded activity. Classes count once they have started — a class planned
   // for next month is not activity yet.
@@ -141,6 +166,7 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
   };
   visits.forEach((visit) => note(visit.entryMs));
   simSessions.forEach((session) => note(session.startMs));
+  simUse.forEach((item) => note(item.startMs));
   classes.forEach((item) => {
     if (item.startMs <= nowMs) note(item.startMs);
   });
@@ -150,7 +176,8 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
   const recordedBefore =
     before.centerSessions.some((row) => roleByUserId.has(row.user_id)) ||
     before.simSessions.some((row) => simulatorById.has(row.simulator_id)) ||
-    before.schedules.length > 0;
+    before.schedules.length > 0 ||
+    before.attendance.length > 0;
   if (statsStart && recordedBefore) {
     const startMs = dateToMs(statsStart);
     if (firstActivityMs === null || startMs < firstActivityMs) firstActivityMs = startMs;
@@ -167,6 +194,9 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
       items: unattributedVisits, // cleaned like any visit, so metrics can count them per period
     },
     simSessions,
+    simUse,
+    attendance,
+    feedback,
     classes,
     events,
     bookingSegs,
@@ -180,6 +210,9 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
     quality: {
       visits: visitStats,
       simSessions: simStats,
+      attendance: { ...attendanceStats, unknownSimRefs },
+      // When the entrance taps left out for a same-day check-in happened (per-period data notes).
+      replacedTapMs: replacedTapMs.sort((a, b) => a - b),
       removedSimRefs,
       unlistedRoomRefs,
       shortTapMs, // when the ignored accidental taps happened, so a period can count its own

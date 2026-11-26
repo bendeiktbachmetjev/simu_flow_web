@@ -1,7 +1,9 @@
-// Did a planned class (or guest event) take place? There is no attendance list, so the
-// answer is inferred from NFC activity inside the booked time window:
-//   held        — a simulator session on a booked simulator, the teacher on site, or a
-//                 student of the class's year + group on site
+// Did a planned class (or event) take place?
+// Since room check-ins (migration 046) the answer is plain: a booking with at least one person
+// checked in is held (applyAttendance below). Bookings without a check-in keep the old rules,
+// inferred from the old NFC records (entrance taps, simulator sessions) inside the booked window:
+//   held        — a check-in, or a simulator session on a booked simulator, the teacher on
+//                 site, or a student of the class's year + group on site
 //   upcoming    — not started yet, or still running with nothing recorded so far
 //   no_activity — over, and nothing was recorded (NOT "cancelled": cancelled classes are
 //                 deleted and never reach us)
@@ -133,3 +135,24 @@ export const inferEventStatus = (events, { visits, simSessions, ref, nowMs }) =>
     return { ...item, status: status === 'no_activity' ? 'past' : status, evidence, usedSimNumbers };
   });
 };
+
+// Room check-ins (attendance): a booking with at least one attendee that has started is held,
+// whatever the old evidence says. Every item gets `attendees` (rows) and `attendeesByRole`;
+// a held-by-attendance booking used the simulators its attendees were credited with.
+//   byBooking: Map 'class:<id>' | 'event:<id>' → booking from cleanAttendance
+export const applyAttendance = (items, kind, byBooking, nowMs) =>
+  (items || []).map((item) => {
+    const booking = byBooking?.get(`${kind}:${item.id}`) || null;
+    const attendees = booking ? booking.attendees : 0;
+    const next = {
+      ...item,
+      attendees,
+      attendeesByRole: booking ? { ...booking.byRole } : null,
+      evidence: { ...item.evidence, attendees },
+    };
+    if (attendees > 0 && item.startMs <= nowMs) {
+      next.status = 'held';
+      next.usedSimNumbers = [...new Set([...item.usedSimNumbers, ...booking.simNumbers])];
+    }
+    return next;
+  });

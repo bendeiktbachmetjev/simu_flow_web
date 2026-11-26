@@ -12,6 +12,7 @@ import {
   HeartPulse,
   Presentation,
   Sparkles,
+  Star,
   Stethoscope,
   Users,
 } from 'lucide-react';
@@ -553,6 +554,30 @@ function SimulatorsCard({ rows, simulators, firstLoad }) {
   );
 }
 
+// Anonymous star ratings of the sessions in the period. One line: there is little to break down yet.
+function FeedbackCard({ feedback, firstLoad }) {
+  const responses = feedback?.responses ?? 0;
+  return (
+    <Card padding="lg" className="min-w-0">
+      <CardHeader title="Feedback" icon={Star} hintKey="feedback" />
+      {firstLoad ? (
+        <PlotLoading minHeight={48} />
+      ) : responses === 0 ? (
+        <p className={MUTED_LINE_CLASS}>No feedback for the sessions of this period yet.</p>
+      ) : (
+        <p className="text-sm font-medium text-[#414141]/75">
+          Average rating{' '}
+          <strong className="font-extrabold text-[#414141]">
+            {feedback.avgRating === null ? fmt.empty : `${fmt.decimal(feedback.avgRating)} / 5`}
+          </strong>
+          {' · '}
+          {count(responses, 'response', 'responses')} about {count(feedback.bookingsRated, 'session', 'sessions')}
+        </p>
+      )}
+    </Card>
+  );
+}
+
 function RoomsCard({ heat, line, firstLoad }) {
   const bookings = line?.bookings ?? 0;
   const rooms = line?.rooms ?? 0;
@@ -706,6 +731,9 @@ export default function OverviewPage() {
                 />
                 <div className="min-w-0 lg:col-span-2 print:col-span-2">
                   <RoomsCard heat={data?.roomsHeat} line={data?.roomsLine} firstLoad={firstLoad} />
+                </div>
+                <div className="min-w-0 lg:col-span-2 print:col-span-2">
+                  <FeedbackCard feedback={data?.feedback} firstLoad={firstLoad} />
                 </div>
               </div>
             </Rise>

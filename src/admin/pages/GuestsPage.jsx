@@ -40,14 +40,31 @@ const SENTENCE = 'text-sm font-semibold leading-snug text-[#414141]/80';
 const STRONG = 'font-extrabold text-[#414141]';
 
 const registrationsText = (n) => `${fmt.int(n)} ${n === 1 ? 'registration' : 'registrations'}`;
-const appGuestsText = (n) => `${fmt.int(n)} app ${n === 1 ? 'guest' : 'guests'}`;
+const attendeesText = (n) => `${fmt.int(n)} checked in`;
+
+// "12 students · 3 guests" — the roles of the people checked in to an event, largest first.
+const ROLE_WORDS = {
+  student: ['student', 'students'],
+  teacher: ['teacher', 'teachers'],
+  resident: ['resident', 'residents'],
+  guest: ['guest', 'guests'],
+  admin: ['admin', 'admins'],
+};
+const byRoleText = (byRole) => {
+  const parts = Object.entries(byRole || {})
+    .filter(([role, n]) => n > 0 && ROLE_WORDS[role])
+    .sort((a, b) => b[1] - a[1])
+    .map(([role, n]) => `${fmt.int(n)} ${ROLE_WORDS[role][n === 1 ? 0 : 1]}`);
+  return parts.length > 0 ? parts.join(' · ') : null;
+};
 
 const BUCKET_WORD = { day: 'day', week: 'week', month: 'month' };
 const BUCKET_HEADER = { day: 'Day', week: 'Week', month: 'Month' };
 
-// Status of a guest event, as inferred from NFC activity. Colours are the ones of the class charts.
+// Status of a guest event: held = someone checked in (older events: NFC activity). Colours are
+// the ones of the class charts.
 const EVENT_STATUS = {
-  held: { label: 'Past · NFC activity', color: chart.status.held },
+  held: { label: 'Past · attended', color: chart.status.held },
   past: { label: 'Past', color: chart.status.noActivity },
   upcoming: { label: 'Upcoming', color: chart.status.upcoming },
 };
@@ -85,14 +102,26 @@ const INSTITUTION_COLUMNS = [
   { key: 'registrations', header: 'Registrations', type: 'int' },
 ];
 
-// The access code of an event is not part of the metric, so it can be neither shown nor exported.
 const EVENT_COLUMNS = [
   { key: 'title', header: 'Event', type: 'text', render: eventTitleCell },
   { key: 'startMs', header: 'Date', type: 'date', render: eventDateCell },
   { key: 'hours', header: 'Length', type: 'hours' },
   { key: 'simulatorsBooked', header: 'Simulators', type: 'int' },
   { key: 'roomsBooked', header: 'Rooms', type: 'int' },
-  { key: 'appGuests', header: 'App guests', type: 'int' },
+  { key: 'attendees', header: 'Checked in', type: 'int' },
+  {
+    key: 'byRoleText',
+    header: 'By role',
+    type: 'text',
+    render: (row) => <span className="block min-w-[140px]">{row.byRoleText ?? fmt.empty}</span>,
+  },
+  {
+    key: 'avgRating',
+    header: 'Rating',
+    type: 'text',
+    sortValue: (row) => row.avgRating,
+    render: (row) => (row.avgRating === null ? fmt.empty : `${fmt.decimal(row.avgRating)} / 5`),
+  },
   { key: 'statusLabel', header: 'Status', type: 'text', render: (row) => <StatusMark status={row.status} /> },
 ];
 
@@ -114,7 +143,14 @@ const CSV_COLUMNS = {
     csvColumn('hours', 'num'),
     csvColumn('simulators_booked', 'int'),
     csvColumn('rooms_booked', 'int'),
-    csvColumn('app_guests', 'int'),
+    csvColumn('checked_in', 'int'),
+    csvColumn('students', 'int'),
+    csvColumn('teachers', 'int'),
+    csvColumn('residents', 'int'),
+    csvColumn('guests', 'int'),
+    csvColumn('admins', 'int'),
+    csvColumn('avg_rating', 'num'),
+    csvColumn('feedback_responses', 'int'),
     csvColumn('status', 'text'),
   ],
 };
@@ -163,7 +199,14 @@ const CSV_ROWS = {
       hours: row.hours,
       simulators_booked: row.simulatorsBooked,
       rooms_booked: row.roomsBooked,
-      app_guests: row.appGuests,
+      checked_in: row.attendees,
+      students: row.attendeesByRole.student,
+      teachers: row.attendeesByRole.teacher,
+      residents: row.attendeesByRole.resident,
+      guests: row.attendeesByRole.guest,
+      admins: row.attendeesByRole.admin,
+      avg_rating: row.avgRating,
+      feedback_responses: row.responses,
       status: statusLabel(row.status),
     })),
 };
@@ -186,7 +229,12 @@ const buildView = (data) => ({
     muted: row.country === BLANK,
   })),
   institutionRows: institutionRows(data),
-  eventRows: data.events.map((row) => ({ ...row, key: row.id, statusLabel: statusLabel(row.status) })),
+  eventRows: data.events.map((row) => ({
+    ...row,
+    key: row.id,
+    statusLabel: statusLabel(row.status),
+    byRoleText: byRoleText(row.attendeesByRole),
+  })),
 });
 
 // shareText gives "36%" for a large group and already names both numbers for a small one
@@ -206,7 +254,7 @@ const countriesSub = (data) => {
 
 const eventsSub = (totals) =>
   totals.guestEvents > 0
-    ? `${fmt.hours(totals.guestEventHours)} planned · ${appGuestsText(totals.appGuestAccounts)}`
+    ? `${fmt.hours(totals.guestEventHours)} planned · ${attendeesText(totals.eventAttendees)}`
     : 'No guest events in this period';
 
 // 'YYYY-MM-DD' exclusive end → the last day inside, as a local instant.

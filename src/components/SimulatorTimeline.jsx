@@ -37,8 +37,12 @@ const NO_UNIVERSITY_MESSAGE =
 
 const VIEW_STORAGE_KEY = 'simuflow.timeline.view';
 
+// Event access codes are gone from every screen, so the code is not even loaded.
 const EVENT_SELECT =
-  'id, code, event_name, university, allowed_simulators, rooms, starts_at, ends_at, teacher_ids';
+  'id, event_name, university, allowed_simulators, rooms, starts_at, ends_at, teacher_ids';
+
+// People checked in per booking ("Checked in: 12"), keyed 'class:<id>' | 'event:<id>'.
+const countKey = (kind, id) => `${kind}:${id}`;
 
 // Header toggle chips (Empty rooms, Events) share one look.
 const toggleChipClass = (pressed) =>
@@ -77,12 +81,14 @@ export default function SimulatorTimeline() {
   const [viewMode, setViewMode] = useState(readStoredViewMode); // 'day' | 'week' | 'month'
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
   const [eventsListOpen, setEventsListOpen] = useState(false);
-  const [modal, setModal] = useState(null); // null | { mode: 'create' } | { mode: 'edit', event }
+  const [modal, setModal] = useState(null); // null | { mode: 'create', date? } | { mode: 'edit', event }
   const [focusRowKey, setFocusRowKey] = useState(null); // row to highlight after a week → day drill-down
   const [base, setBase] = useState(null); // { userId, university, simulators, rooms, teacherMap, teacherIds, teachers }
   const [schedules, setSchedules] = useState([]);
   const [events, setEvents] = useState([]);
   const [unscheduledEvents, setUnscheduledEvents] = useState([]); // events with no dates (starts_at null)
+  // Check-ins per booking of the fetched range (booking_counts); null when the call failed.
+  const [attendeeCounts, setAttendeeCounts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -203,7 +209,7 @@ export default function SimulatorTimeline() {
         } else {
           scheduleQuery = supabase
             .from('teacher_schedules')
-            .select('id, teacher_id, session_date, start_time, end_time, simulators, rooms, notes, course, groups, needs_assistance')
+            .select('id, teacher_id, title, session_date, start_time, end_time, simulators, rooms, notes, course, groups, needs_assistance')
             .gte('session_date', range.days[0])
             .lte('session_date', range.days[range.days.length - 1]);
           if (base.university) scheduleQuery = scheduleQuery.in('teacher_id', base.teacherIds);
@@ -228,12 +234,31 @@ export default function SimulatorTimeline() {
               .order('created_at')
           : Promise.resolve({ data: [], error: null });
 
+        // Fails soft: the calendar draws without the "Checked in" lines if this call fails.
+        const countsQuery = Promise.resolve(
+          supabase.rpc('booking_counts', { p_from: range.from.toISOString(), p_to: range.to.toISOString() })
+        )
+          .then(({ data, error: countsErr }) => {
+            if (countsErr) throw countsErr;
+            const counts = new Map();
+            (Array.isArray(data) ? data : []).forEach((row) => {
+              if (row && row.id) counts.set(countKey(row.kind, row.id), Number(row.attendees) || 0);
+            });
+            return counts;
+          })
+          .catch((countsErr) => {
+            console.error(countsErr);
+            return null;
+          });
+
         const [
           { data: schedData, error: schedErr },
           { data: eventData, error: eventErr },
           { data: unscheduledData, error: unscheduledErr },
-        ] = await Promise.all([scheduleQuery, eventQuery, unscheduledQuery]);
+          counts,
+        ] = await Promise.all([scheduleQuery, eventQuery, unscheduledQuery, countsQuery]);
         if (cancelled) return;
+        setAttendeeCounts(counts);
         // Keep whatever loaded; a failed source must not leave the previous range's pills on screen.
         setSchedules(schedErr ? [] : schedData || []);
         setEvents(eventErr ? [] : eventData || []);
@@ -345,9 +370,24 @@ export default function SimulatorTimeline() {
     setModal({ mode: 'edit', event: raw });
   };
 
-  const openCreate = () => {
+  // `date` ('YYYY-MM-DD') when opened from a day of the month or week grid; the header button
+  // opens on the selected day.
+  const openCreate = (date) => {
     setHovered(null);
-    setModal({ mode: 'create' });
+    setModal({ mode: 'create', date: typeof date === 'string' ? date : null });
+  };
+
+  // "Checked in: N" for the tooltip: shown once the booking has started, or as soon as someone
+  // has checked in (the window opens before the start). Nothing when the counts did not load.
+  const checkedInLine = (item) => {
+    if (!attendeeCounts) return null;
+    const isEvent = item.kind === 'event';
+    const n = attendeeCounts.get(countKey(isEvent ? 'event' : 'class', isEvent ? item.eventId : item.scheduleId)) ?? 0;
+    const startMs = isEvent
+      ? moment(item.startsAt).valueOf()
+      : moment(`${item.date} ${formatTime(item.startMin)}`, 'YYYY-MM-DD HH:mm').valueOf();
+    if (n === 0 && !(startMs <= Date.now())) return null;
+    return `Checked in: ${n}`;
   };
 
   const handleEventSaved = ({ starts_at }) => {
@@ -430,7 +470,7 @@ export default function SimulatorTimeline() {
               ? {
                   role: 'button',
                   tabIndex: 0,
-                  'aria-label': `Guest event ${item.title}, edit`,
+                  'aria-label': `Event ${item.title}, edit`,
                   onClick: () => openEdit(item.raw),
                   onKeyDown: (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -527,7 +567,7 @@ export default function SimulatorTimeline() {
         <div>
           <h3 className="text-lg font-extrabold text-[#414141] flex items-center gap-2">
             <CalendarDays className="w-5 h-5 text-[#78003F]" />
-            Simulator Schedule
+            Calendar
           </h3>
           <p className="text-xs font-semibold text-[#414141]/60 mt-1">
             {viewMode === 'month'
@@ -544,7 +584,7 @@ export default function SimulatorTimeline() {
         >
           <button
             type="button"
-            onClick={openCreate}
+            onClick={() => openCreate()}
             disabled={!canCreate}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-bold bg-gradient-to-br from-[#78003F] to-[#E64164] text-white shadow-[0_4px_12px_rgba(120,0,63,0.25)] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -707,7 +747,7 @@ export default function SimulatorTimeline() {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#78003F]/8 border-[1.5px] border-[#78003F]" />
-            Guest event
+            Event
           </span>
         </div>
       )}
@@ -751,6 +791,7 @@ export default function SimulatorTimeline() {
                 grid={monthGrid}
                 onOpenDay={openDay}
                 onEditEvent={openEdit}
+                onAddEvent={canCreate ? openCreate : undefined}
                 onHoverItem={showTooltip}
                 onLeaveItem={hideTooltip}
               />
@@ -768,6 +809,7 @@ export default function SimulatorTimeline() {
                 onToggleEmptyRooms={toggleEmptyRooms}
                 onOpenDay={openDay}
                 onEditEvent={openEdit}
+                onAddEvent={canCreate ? openCreate : undefined}
                 onHoverItem={showTooltip}
                 onLeaveItem={hideTooltip}
               />
@@ -855,14 +897,14 @@ export default function SimulatorTimeline() {
                 </div>
                 <div className="text-[11px] font-semibold text-white/70 mt-1 flex items-center gap-1">
                   <Ticket className="w-3 h-3 shrink-0" />
-                  Guest event
+                  Event
                 </div>
                 <div className="text-xs font-bold text-white/90 mt-0.5">
                   {hovered.item.title}
                 </div>
-                <div className="text-[11px] font-medium text-white/60 mt-0.5 font-mono tracking-wide">
-                  Code: {hovered.item.code}
-                </div>
+                {checkedInLine(hovered.item) && (
+                  <div className="text-[11px] font-bold text-white/85 mt-0.5">{checkedInLine(hovered.item)}</div>
+                )}
                 {hovered.item.simNames?.length > 0 && (
                   <div className="text-[11px] font-medium text-white/60 mt-0.5">
                     Simulators: {hovered.item.simNames.join(', ')}
@@ -886,9 +928,15 @@ export default function SimulatorTimeline() {
                   {viewMode !== 'day' && hovered.item.dateLabel ? `${hovered.item.dateLabel} · ` : ''}
                   {formatTime(hovered.item.startMin)} – {formatTime(hovered.item.endMin)}
                 </div>
+                {hovered.item.title && (
+                  <div className="text-xs font-bold text-white/90 mt-1">{hovered.item.title}</div>
+                )}
                 <div className="text-xs font-semibold text-white/90 mt-1 whitespace-nowrap">
                   {hovered.item.teacher}
                 </div>
+                {checkedInLine(hovered.item) && (
+                  <div className="text-[11px] font-bold text-white/85 mt-0.5">{checkedInLine(hovered.item)}</div>
+                )}
                 {(hovered.item.course || hovered.item.groups.length > 0) && (
                   <div className="text-[11px] font-medium text-white/60 mt-0.5">
                     {hovered.item.course && `Course ${hovered.item.course}`}
@@ -939,7 +987,7 @@ export default function SimulatorTimeline() {
         simulators={base?.simulators || []}
         rooms={base?.rooms || []}
         teachers={base?.teachers || []}
-        defaultDate={selectedDate}
+        defaultDate={modal?.date || selectedDate}
       />
     </div>
   );

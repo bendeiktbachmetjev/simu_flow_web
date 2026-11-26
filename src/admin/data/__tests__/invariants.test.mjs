@@ -136,19 +136,23 @@ test('student visits: Students totals = Visitors student row = Overview KPI', ()
 
 test('scenario numbers, this year', () => {
   const visitors = computeVisitors(ds, ref, thisYear);
+  // Room attendance spec §5: the 4 website sign-ups are visitors too ("Guests (website)", one
+  // person each, no hours) — 11 entrance visits + 4 sign-ups; 15 Jun has 3 of the sign-ups.
   assert.deepEqual(visitors.totals, {
-    visits: 11,
-    uniqueVisitors: 9,
+    visits: 15,
+    uniqueVisitors: 13,
     personHours: 17.8,
     medianVisitMin: 90,
     activeDays: 4,
-    peakDay: { date: '2026-06-15', visits: 4 },
+    peakDay: { date: '2026-06-15', visits: 7 },
   });
   assert.deepEqual(visitors.byRole, [
     { role: 'student', label: 'Students', visits: 8, unique: 6, hours: 11.5 },
     { role: 'teacher', label: 'Teachers', visits: 1, unique: 1, hours: 2.4 },
     { role: 'resident', label: 'Residents', visits: 1, unique: 1, hours: 1 },
     { role: 'guest', label: 'Guests (app)', visits: 1, unique: 1, hours: 2.8 },
+    { role: 'admin', label: 'Admins', visits: 0, unique: 0, hours: 0 },
+    { role: 'webGuest', label: 'Guests (website)', visits: 4, unique: 4, hours: null },
   ]);
   assert.deepEqual(visitors.quality, {
     imputedVisits: 1,
@@ -157,9 +161,10 @@ test('scenario numbers, this year', () => {
     mergedRows: 1,
     droppedShort: 1,
     unattributedVisits: 1,
+    replacedTaps: 0,
   });
-  // Mon 15 Jun: 4 · Tue 16 Jun + Tue 15 Sep: 4 · Wed 17 Jun: 3
-  assert.deepEqual(visitors.byWeekday.map((row) => row.visits), [4, 4, 3, 0, 0, 0, 0]);
+  // Mon 15 Jun: 4 + 3 sign-ups · Tue 16 Jun + Tue 15 Sep: 4 + 1 sign-up · Wed 17 Jun: 3
+  assert.deepEqual(visitors.byWeekday.map((row) => row.visits), [7, 5, 3, 0, 0, 0, 0]);
 
   const students = computeStudents(ds, ref, thisYear);
   assert.deepEqual(students.totals, {
@@ -224,8 +229,9 @@ test('sums agree: roles, buckets, years, frequency', () => {
 test('visits by deleted accounts never enter a total', () => {
   const visitors = computeVisitors(ds, ref, thisYear);
   assert.deepEqual(visitors.unattributed, { visits: 1, people: 1 });
-  assert.equal(visitors.totals.visits, 11);
-  assert.equal(visitors.totals.uniqueVisitors, 9);
+  // 11 entrance visits of known people + 4 website sign-ups (spec §5); the ghost's visit is out.
+  assert.equal(visitors.totals.visits, 15);
+  assert.equal(visitors.totals.uniqueVisitors, 13);
   assert.equal(computeVisitors(ds, ref, twoDays).unattributed.visits, 0, 'counted per period');
 });
 
@@ -266,7 +272,8 @@ test('zero rows are kept: simulators, rooms, years of study', () => {
   });
   assert.equal(students.totals.medianVisitMin, null);
   assert.deepEqual(computeClasses(ds, ref, quiet).byCourse.map((row) => row.course), ['1', '2', '3', '4', '5', '6']);
-  assert.equal(computeVisitors(ds, ref, quiet).byRole.length, 4);
+  // Every role (admin added with room attendance) and the website sign-ups, zeros included.
+  assert.equal(computeVisitors(ds, ref, quiet).byRole.length, 6);
   assert.equal(computeVisitors(ds, ref, quiet).totals.peakDay, null);
 });
 
@@ -329,7 +336,8 @@ test('classes: status counts, clinics (once per clinic of the teacher), kinds, l
     [held.date, held.start, held.end, held.durationMin, held.status, held.simulatorsBooked, held.simulatorsUsed, held.rooms],
     ['2026-06-15', '10:00', '12:00', 120, 'held', 2, 1, ['A2-06']]
   );
-  assert.deepEqual(held.evidence, { simulator: true, teacher: true, students: true, studentsOnSite: 2 });
+  assert.deepEqual(held.evidence, { simulator: true, teacher: true, students: true, studentsOnSite: 2, attendees: 0 });
+  assert.deepEqual([held.attendees, held.avgRating, held.responses], [0, null, 0]);
   const event = classes.list[1];
   assert.deepEqual([event.isEvent, event.title, event.teacherShort, event.status], [true, 'Airway workshop', null, 'held']);
 
@@ -355,8 +363,9 @@ test('guests: registrations by country and institution; small institutions are n
     guestEventsHeld: 1,
     guestEventsPast: 1,
     guestEventHours: 6,
-    appGuestAccounts: 1,
-    appGuestVisits: 1,
+    // Spec §5: "Guests (app)" per event became the people checked in, by role (none here).
+    eventAttendees: 0,
+    eventAttendeesByRole: { student: 0, teacher: 0, resident: 0, guest: 0, admin: 0 },
   });
   assert.deepEqual(guests.byCountry, [
     { country: 'Lithuania', registrations: 3, pct: 75 },
@@ -365,8 +374,8 @@ test('guests: registrations by country and institution; small institutions are n
   assert.deepEqual(guests.byAffiliation, [{ affiliation: 'Vilnius University', registrations: 3 }]);
   assert.deepEqual(guests.otherAffiliations, { count: 1, registrations: 1 });
   assert.deepEqual(
-    guests.events.map((row) => [row.id, row.title, row.hours, row.simulatorsBooked, row.roomsBooked, row.appGuests, row.status]),
-    [['e1', 'Airway workshop', 6, 1, 1, 1, 'held']]
+    guests.events.map((row) => [row.id, row.title, row.hours, row.simulatorsBooked, row.roomsBooked, row.attendees, row.status]),
+    [['e1', 'Airway workshop', 6, 1, 1, 0, 'held']]
   );
 });
 
@@ -404,6 +413,7 @@ test('deltas: null when the previous window is empty, abs when the previous valu
   assert.deepEqual(compared.summary.map((item) => item.metric), [
     'student_visits', 'unique_students', 'classes_held', 'simulator_utilisation_pct', 'training_hours',
     'visits_all', 'unique_visitors', 'room_occupancy_pct', 'rooms_used', 'guest_registrations',
+    'feedback_responses', 'feedback_avg_rating',
   ]);
 });
 
@@ -448,13 +458,13 @@ test('KPI tiles: ids, formats, routes, hints, sub-lines, sparklines', () => {
 test('data notes: only what happened in the period, singular and plural', () => {
   const overview = computeOverview(ds, ref, thisYear, null);
   assert.deepEqual(overview.dataNotes.map(plainText), [
-    '1 visit had no tap-out; it is counted with the typical visit length of 2 h.',
+    '1 visit at the entrance had no tap-out; it is counted with the typical visit length of 2 h.',
     '1 visit by deleted accounts is not included.',
-    '1 accidental tap under 1 minute was ignored; 1 double tap was merged.',
+    '1 accidental entrance tap under 1 minute was ignored; 1 double tap was merged.',
   ]);
   assert.deepEqual(overview.dataNotes, computeVisitors(ds, ref, thisYear).dataNotes, 'Students page reads the same notes');
   assert.deepEqual(computeVisitors(ds, ref, twoDays).dataNotes.map(plainText), [
-    '1 accidental tap under 1 minute was ignored.',
+    '1 accidental entrance tap under 1 minute was ignored.',
   ]);
 
   // Plural forms, and visits longer than 8 h.
@@ -473,7 +483,7 @@ test('data notes: only what happened in the period, singular and plural', () => 
     ALL_DAYS
   );
   assert.deepEqual(computeVisitors(busy, ref, june).dataNotes.map(plainText), [
-    '2 visits had no tap-out; they are counted with the typical visit length of 2 h.',
+    '2 visits at the entrance had no tap-out; they are counted with the typical visit length of 2 h.',
     '1 visit lasted longer than 8 h; it is counted as 8 h.',
     '2 visits by deleted accounts are not included.',
   ]);
@@ -494,9 +504,10 @@ test('highlights of the small scenario: slots without an eligible candidate are 
     ['bookedUnused', 'D', 'attention', '/admin/simulators'],
   ]);
   assert.deepEqual(insights.map(sentence), [
-    'Busiest day: Mon 15 Jun with 4 visits.',
+    // 4 entrance visits + 3 website sign-ups (spec §5: sign-ups are visitors).
+    'Busiest day: Mon 15 Jun with 7 visits.',
     '1 guest event took place, 6.0 h in total.',
-    'Simulator 3 was booked for 8.0 h; NFC shows 30 min of use.',
+    'Simulator 3 was booked for 8.0 h; recorded use is 30 min.',
   ]);
   assert.deepEqual(insights.map(boldText), [['Mon 15 Jun'], ['1 guest event'], ['Simulator 3']]);
 
@@ -623,7 +634,7 @@ test('highlights C (teaching) and D (equipment, rooms)', () => {
     events: [eventCode({ id: 'ev-idle', starts: '2026-06-03 09:00', ends: '2026-06-03 15:00', allowed_simulators: ['4'] })],
   });
   assert.deepEqual([find(idle, 'D').id, find(idle, 'D').tone], ['bookedUnused', 'attention']);
-  assert.equal(sentence(find(idle, 'D')), 'Simulator 4 was booked for 6.0 h; NFC shows no use.');
+  assert.equal(sentence(find(idle, 'D')), 'Simulator 4 was booked for 6.0 h; no use was recorded.');
   assert.equal(sentence(find(idle, 'C')), '1 guest event took place, 6.0 h in total.');
 });
 
@@ -691,7 +702,7 @@ test('computeLive: inside now, in use vs booked, free rooms, today', () => {
 
   const live = computeLive(rawLive, ref, NOW, liveDs);
   assert.equal(live.updatedAt, NOW);
-  assert.deepEqual(live.inCenter, { total: 2, byRole: { student: 1, teacher: 1, resident: 0, guest: 0 } });
+  assert.deepEqual(live.inCenter, { total: 2, byRole: { student: 1, teacher: 1, resident: 0, guest: 0, admin: 0 } });
 
   assert.deepEqual([live.simulators.total, live.simulators.inUse, live.simulators.bookedNow], [4, 1, 2]);
   assert.deepEqual(

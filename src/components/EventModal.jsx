@@ -1,28 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../lib/supabase';
-import { CalendarDays, Loader2, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
+import { CalendarDays, Loader2, Pencil, Star, Trash2, Users, X } from 'lucide-react';
 import moment from 'moment';
 
-// Must match the mobile app's generator so codes look identical everywhere.
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-const randomBlock = () => {
-  let out = '';
-  for (let i = 0; i < 4; i += 1) {
-    out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  }
-  return out;
-};
-
-export const generateEventCode = () => `GUEST-${randomBlock()}-${randomBlock()}`;
+// Event access codes are gone: a new event is inserted without a code and the database fills
+// the column in (migration 046), so older app versions keep working.
 
 const DEFAULT_START_TIME = '09:00';
 const DEFAULT_DURATION_HOURS = 2;
 const NO_UNIVERSITY_MESSAGE =
   'Your admin profile has no university, so events cannot be created';
+// Migration 046: a booking that people have checked in to cannot be deleted from a client.
+const HAS_ATTENDANCE = 'HAS_ATTENDANCE';
+const DELETE_BLOCKED_BY_ATTENDANCE_MESSAGE =
+  'People have already checked in to this event, so it cannot be deleted. Its attendance stays in the statistics.';
+// Older events: guest accounts created for this event still point at it (guest_users.code_id).
 const DELETE_BLOCKED_BY_GUESTS_MESSAGE =
-  'Guests have already registered with this code, so the event cannot be deleted. Clear its dates instead — that takes it off the calendar while the code keeps working.';
+  'Some app guest accounts are still linked to this event, so it cannot be deleted. You can still change it.';
 const UPDATE_NOT_PERMITTED_MESSAGE =
   'Could not save — you may not have permission to edit this event.';
 // The DB trigger (migration 031) rejects overlapping reservations with this message prefix.
@@ -56,7 +51,6 @@ const buildInitialForm = (defaultDate) => {
   const end = addHours(startDate, DEFAULT_START_TIME, DEFAULT_DURATION_HOURS);
   return {
     name: '',
-    code: generateEventCode(),
     startDate,
     startTime: DEFAULT_START_TIME,
     endDate: end.date,
@@ -75,7 +69,6 @@ const buildEditForm = (ev) => {
   const end = ev.ends_at ? moment(ev.ends_at) : null;
   return {
     name: ev.event_name || '',
-    code: ev.code || '',
     startDate: start ? start.format('YYYY-MM-DD') : '',
     startTime: start ? start.format('HH:mm') : '',
     endDate: end ? end.format('YYYY-MM-DD') : '',
@@ -127,6 +120,174 @@ const aggregateBusy = (rows) => {
 const busyMessage = (list) =>
   `Busy at this time: ${list}. Choose another time, simulator or room.`;
 
+const ROLE_LABELS = { student: 'Student', resident: 'Resident', guest: 'Guest', teacher: 'Teacher', admin: 'Admin' };
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+
+// 'Year 3 · group 5' · a resident's specialty · a guest's own institution.
+const attendeeDetail = (a) => {
+  if (a.role === 'student') {
+    const course = text(a.course);
+    const group = text(a.group_name);
+    return [course && `Year ${course}`, group && `group ${group}`].filter(Boolean).join(' · ');
+  }
+  if (a.role === 'resident') return text(a.specialty);
+  if (a.role === 'guest') return text(a.organization);
+  return '';
+};
+
+// 'Surname Name', like the teacher chips; null name = the account was deleted since.
+const attendeeName = (a) => {
+  const full = [text(a.surname), text(a.name)].filter(Boolean).join(' ');
+  return full || null;
+};
+
+const IDLE_REMOTE = { status: 'idle', data: null, error: null };
+
+// One rpc call for the edit view; resolves to { status: 'ready', data } or { status: 'error', error }.
+const callRpc = async (name, args) => {
+  try {
+    const { data, error } = await supabase.rpc(name, args);
+    if (error) throw error;
+    return { status: 'ready', data, error: null };
+  } catch (err) {
+    console.error(err);
+    return { status: 'error', data: null, error: err?.message || 'Something went wrong' };
+  }
+};
+
+const BLOCK_CLASS = 'rounded-[16px] border border-[#DCDCDC]/60 p-4';
+const BLOCK_TITLE_CLASS = 'flex items-center gap-2 text-sm font-bold text-[#414141]';
+const BLOCK_NOTE_CLASS = 'text-xs font-medium text-[#414141]/60 mt-2';
+const BLOCK_ERROR_CLASS = 'text-xs font-medium text-[#E64164]/80 mt-2';
+
+// Who checked in (booking_roster): name, role, a short detail, the time, and a mark for people
+// the organiser added by hand. Read-only here; adding and removing happen in the app.
+function AttendeesBlock({ roster }) {
+  const attendees = Array.isArray(roster.data?.attendees) ? roster.data.attendees : [];
+  const sorted = [...attendees].sort((a, b) =>
+    String(a.checked_in_at || '').localeCompare(String(b.checked_in_at || ''))
+  );
+  return (
+    <section className={BLOCK_CLASS} aria-label="Attendees">
+      <h4 className={BLOCK_TITLE_CLASS}>
+        <Users className="w-4 h-4 text-[#78003F]" />
+        {roster.status === 'ready' ? `Attendees (${attendees.length})` : 'Attendees'}
+      </h4>
+      {roster.status === 'loading' && (
+        <p className={`${BLOCK_NOTE_CLASS} flex items-center gap-1`}>
+          <Loader2 className="w-3 h-3 animate-spin" />
+          Loading…
+        </p>
+      )}
+      {roster.status === 'error' && (
+        <p className={BLOCK_ERROR_CLASS}>Could not load the attendees ({roster.error}).</p>
+      )}
+      {roster.status === 'ready' && sorted.length === 0 && (
+        <p className={BLOCK_NOTE_CLASS}>Nobody has checked in yet.</p>
+      )}
+      {roster.status === 'ready' && sorted.length > 0 && (
+        <ul className="mt-2 max-h-56 overflow-y-auto pr-1 divide-y divide-[#DCDCDC]/50">
+          {sorted.map((a) => {
+            const name = attendeeName(a);
+            const detail = attendeeDetail(a);
+            const at = a.checked_in_at ? moment(a.checked_in_at) : null;
+            return (
+              <li key={a.attendance_id || a.user_id} className="flex items-start justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className={`text-sm font-semibold truncate ${name ? 'text-[#414141]' : 'text-[#414141]/50 italic'}`}>
+                    {name || 'Account deleted'}
+                  </p>
+                  <p className="text-[11px] font-medium text-[#414141]/60 truncate">
+                    {[ROLE_LABELS[a.role] || a.role, detail].filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-xs font-semibold tabular-nums text-[#414141]/75">
+                    {at && at.isValid() ? at.format('D MMM HH:mm') : '—'}
+                  </p>
+                  {a.method === 'manual' && (
+                    <span
+                      className="inline-block mt-0.5 px-1.5 rounded-full text-[10px] font-semibold bg-[#DCDCDC]/40 text-[#414141]/70"
+                      title="Added by hand by the organiser"
+                    >
+                      added by hand
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const ratingText = (value) => {
+  const n = Number(value);
+  return value === null || value === undefined || !Number.isFinite(n) ? '—' : n.toFixed(1);
+};
+
+// Anonymous feedback (feedback_summary): number of responses, average per question, comments.
+function FeedbackBlock({ feedback }) {
+  const data = feedback.data || {};
+  const responses = Number(data.responses) || 0;
+  const questions = Array.isArray(data.questions) ? data.questions : [];
+  const comments = Array.isArray(data.comments) ? data.comments.filter((c) => text(c)) : [];
+  return (
+    <section className={BLOCK_CLASS} aria-label="Feedback">
+      <h4 className={BLOCK_TITLE_CLASS}>
+        <Star className="w-4 h-4 text-[#78003F]" />
+        Feedback
+        {feedback.status === 'ready' && (
+          <span className="font-semibold text-[#414141]/60">
+            · {responses} {responses === 1 ? 'response' : 'responses'}
+          </span>
+        )}
+      </h4>
+      {feedback.status === 'loading' && (
+        <p className={`${BLOCK_NOTE_CLASS} flex items-center gap-1`}>
+          <Loader2 className="w-3 h-3 animate-spin" />
+          Loading…
+        </p>
+      )}
+      {feedback.status === 'error' && (
+        <p className={BLOCK_ERROR_CLASS}>Could not load the feedback ({feedback.error}).</p>
+      )}
+      {feedback.status === 'ready' && responses === 0 && (
+        <p className={BLOCK_NOTE_CLASS}>No feedback yet. People who checked in are asked after the event ends.</p>
+      )}
+      {feedback.status === 'ready' && responses > 0 && (
+        <>
+          <ul className="mt-2 space-y-1.5">
+            {questions.map((q) => (
+              <li key={q.id} className="flex items-start justify-between gap-3 text-xs">
+                <span className="font-medium text-[#414141]/80">{q.text_en || q.text_lt}</span>
+                <span className="shrink-0 font-bold tabular-nums text-[#414141]">
+                  {ratingText(q.avg)} / 5
+                  <span className="font-medium text-[#414141]/50"> ({Number(q.count) || 0})</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          {comments.length > 0 && (
+            <div className="mt-3">
+              <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#414141]/45">Comments</p>
+              <ul className="mt-1 max-h-40 overflow-y-auto pr-1 space-y-1.5">
+                {comments.map((comment, i) => (
+                  <li key={i} className="text-xs font-medium text-[#414141]/80 bg-[#DCDCDC]/20 rounded-[10px] px-3 py-2 whitespace-pre-line">
+                    {comment}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function EventModal({
   open,
   mode = 'create',
@@ -150,6 +311,9 @@ export default function EventModal({
   const [error, setError] = useState(null);
   // Busy simulators/rooms for the current window: { status, busy: { [key]: { freeFrom, label } }, error }.
   const [availability, setAvailability] = useState(IDLE_AVAILABILITY);
+  // Edit mode only: who checked in (booking_roster) and the feedback summary (feedback_summary).
+  const [roster, setRoster] = useState(IDLE_REMOTE);
+  const [feedback, setFeedback] = useState(IDLE_REMOTE);
 
   const defaultDateRef = useRef(defaultDate);
   defaultDateRef.current = defaultDate;
@@ -231,6 +395,26 @@ export default function EventModal({
     setAvailability(IDLE_AVAILABILITY);
   }, [open]);
 
+  // Both calls fail soft: the form stays usable and each block shows a short inline message.
+  const editId = open && isEdit ? event?.id ?? null : null;
+  useEffect(() => {
+    setRoster(IDLE_REMOTE);
+    setFeedback(IDLE_REMOTE);
+    if (!editId) return undefined;
+    let cancelled = false;
+    setRoster({ status: 'loading', data: null, error: null });
+    setFeedback({ status: 'loading', data: null, error: null });
+    callRpc('booking_roster', { p_kind: 'event', p_id: editId }).then((result) => {
+      if (!cancelled) setRoster(result);
+    });
+    callRpc('feedback_summary', { p_kind: 'event', p_id: editId }).then((result) => {
+      if (!cancelled) setFeedback(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [editId]);
+
   useEffect(() => {
     if (!open) return undefined;
     const previous = document.body.style.overflow;
@@ -304,16 +488,6 @@ export default function EventModal({
 
   const updateEnd = (patch) => setForm((f) => ({ ...f, ...patch, endEdited: true }));
 
-  const clearDates = () =>
-    setForm((f) => ({
-      ...f,
-      startDate: '',
-      startTime: '',
-      endDate: '',
-      endTime: '',
-      endEdited: true,
-    }));
-
   const toggleSim = (number) =>
     setForm((f) => ({
       ...f,
@@ -367,37 +541,25 @@ export default function EventModal({
     setError(null);
 
     const name = form.name.trim();
-    const code = form.code.trim().toUpperCase();
     const fail = (message) => setError(message);
 
     if (!name) return fail('Please enter an event name.');
-    if (!isEdit && !code) return fail('Please enter an access code.');
 
-    // Dates: create needs both; edit accepts both or neither (neither = off the calendar).
-    const hasStart = Boolean(form.startDate && form.startTime);
-    const hasEnd = Boolean(form.endDate && form.endTime);
-    const datesEmpty = !form.startDate && !form.startTime && !form.endDate && !form.endTime;
-    let startsAt = null;
-    let endsAt = null;
-    let timeWindow = null;
-    if (isEdit && datesEmpty) {
-      // Dates cleared on purpose: the event leaves the calendar, the code keeps working.
-    } else {
-      if (!hasStart || !hasEnd) {
-        return fail(
-          isEdit
-            ? 'Please set both start and end, or clear both.'
-            : 'Please select event start and end.'
-        );
-      }
-      const start = moment(`${form.startDate} ${form.startTime}`, 'YYYY-MM-DD HH:mm');
-      const end = moment(`${form.endDate} ${form.endTime}`, 'YYYY-MM-DD HH:mm');
-      if (!start.isValid() || !end.isValid()) return fail('Please select event start and end.');
-      if (!end.isAfter(start)) return fail('End must be after start.');
-      // Local wall-clock → UTC instant; the timelines convert back to local when reading.
-      startsAt = start.toISOString();
-      endsAt = end.toISOString();
-      timeWindow = { start, end };
+    // An event is a booking: it always has a start and an end (an older undated event gets
+    // them when it is saved) and at least one room, where people check in.
+    if (!form.startDate || !form.startTime || !form.endDate || !form.endTime) {
+      return fail('Please select event start and end.');
+    }
+    const start = moment(`${form.startDate} ${form.startTime}`, 'YYYY-MM-DD HH:mm');
+    const end = moment(`${form.endDate} ${form.endTime}`, 'YYYY-MM-DD HH:mm');
+    if (!start.isValid() || !end.isValid()) return fail('Please select event start and end.');
+    if (!end.isAfter(start)) return fail('End must be after start.');
+    // Local wall-clock → UTC instant; the timelines convert back to local when reading.
+    const startsAt = start.toISOString();
+    const endsAt = end.toISOString();
+    const timeWindow = { start, end };
+    if (form.selectedRooms.length === 0) {
+      return fail('Please choose at least one room — people check in at the room’s NFC tag.');
     }
     if (!isEdit && !university) return fail(`${NO_UNIVERSITY_MESSAGE}.`);
     if (isEdit && !event?.id) return fail('This event can no longer be found. Close and try again.');
@@ -414,14 +576,12 @@ export default function EventModal({
       // Busy resources block the save before the DB trigger has to. Reuse the hint map when it
       // was computed for exactly this window; otherwise (debounce pending, still checking, or an
       // earlier failure) ask the DB right now.
-      if (timeWindow) {
-        const busyMap =
-          availability.status === 'ready' && readyWindowRef.current === `${startsAt}|${endsAt}`
-            ? availability.busy
-            : await runAvailabilityCheck(timeWindow);
-        const conflicts = selectedConflicts(busyMap, timeWindow.start);
-        if (conflicts.length > 0) return fail(busyMessage(conflicts.join(', ')));
-      }
+      const busyMap =
+        availability.status === 'ready' && readyWindowRef.current === `${startsAt}|${endsAt}`
+          ? availability.busy
+          : await runAvailabilityCheck(timeWindow);
+      const conflicts = selectedConflicts(busyMap, timeWindow.start);
+      if (conflicts.length > 0) return fail(busyMessage(conflicts.join(', ')));
 
       if (isEdit) {
         const { data, error: updateError } = await supabase
@@ -431,8 +591,8 @@ export default function EventModal({
             allowed_simulators: allowedSimulators,
             rooms: sortedRooms,
             teacher_ids: selectedTeacherIds,
-            starts_at: startsAt ?? null,
-            ends_at: endsAt ?? null,
+            starts_at: startsAt,
+            ends_at: endsAt,
           })
           .eq('id', event.id)
           .select('id')
@@ -445,9 +605,8 @@ export default function EventModal({
 
         onSaved?.({
           id: event.id,
-          code: event.code,
-          starts_at: startsAt ?? null,
-          ends_at: endsAt ?? null,
+          starts_at: startsAt,
+          ends_at: endsAt,
           mode: 'edit',
         });
         onClose();
@@ -456,7 +615,6 @@ export default function EventModal({
           .from('event_codes')
           .insert([
             {
-              code,
               event_name: name,
               university,
               allowed_simulators: allowedSimulators,
@@ -473,7 +631,6 @@ export default function EventModal({
 
         onSaved?.({
           id: data?.id ?? null,
-          code,
           starts_at: startsAt,
           ends_at: endsAt,
           mode: 'create',
@@ -486,8 +643,8 @@ export default function EventModal({
       if (message.startsWith(RESOURCE_BUSY_PREFIX)) {
         // The trigger caught an overlap the pre-check missed (a race, or a failed check): refresh
         // the hints right away so the chips mark the conflict, then show the same banner.
-        const busyMap = timeWindow ? await runAvailabilityCheck(timeWindow) : null;
-        const conflicts = selectedConflicts(busyMap, timeWindow?.start);
+        const busyMap = await runAvailabilityCheck(timeWindow);
+        const conflicts = selectedConflicts(busyMap, timeWindow.start);
         const detail = message.slice(RESOURCE_BUSY_PREFIX.length).replace(/^:\s*/, '').trim();
         setError(
           busyMessage(
@@ -495,11 +652,7 @@ export default function EventModal({
           )
         );
       } else {
-        setError(
-          !isEdit && err?.code === '23505'
-            ? 'This code already exists — regenerate it.'
-            : err?.message || 'Something went wrong. Please try again.'
-        );
+        setError(err?.message || 'Something went wrong. Please try again.');
       }
     } finally {
       setSaving(false);
@@ -522,8 +675,12 @@ export default function EventModal({
       onClose();
     } catch (err) {
       console.error(err);
-      // guest_users.code_id references event_codes(id) without cascade: 23503 = guests registered.
-      if (err?.code === '23503') {
+      const message = typeof err?.message === 'string' ? err.message : '';
+      if (message.startsWith(HAS_ATTENDANCE) || err?.hint === 'has_attendance') {
+        setError(DELETE_BLOCKED_BY_ATTENDANCE_MESSAGE);
+        setConfirmDelete(false);
+      } else if (err?.code === '23503') {
+        // guest_users.code_id references event_codes(id) without cascade (older guest accounts).
         setError(DELETE_BLOCKED_BY_GUESTS_MESSAGE);
         setConfirmDelete(false);
       } else {
@@ -577,8 +734,8 @@ export default function EventModal({
   };
 
   const selectionHint = (() => {
-    if (selectedCount === 0 && selectedRoomCount === 0) {
-      return 'No simulators or rooms selected — guests get no simulator access and the event will not occupy any row on the calendar.';
+    if (selectedRoomCount === 0) {
+      return 'Choose at least one room — people check in at the room’s NFC tag.';
     }
     const simText = `${selectedCount} ${selectedCount === 1 ? 'simulator' : 'simulators'}`;
     const roomText = `${selectedRoomCount} ${selectedRoomCount === 1 ? 'room' : 'rooms'}`;
@@ -587,7 +744,7 @@ export default function EventModal({
 
   const teacherHint =
     selectedTeacherCount === 0
-      ? 'No teachers selected — anyone can lead this event'
+      ? 'No teachers selected — a teacher can add themselves as leader in the app'
       : `${selectedTeacherCount} ${selectedTeacherCount === 1 ? 'teacher' : 'teachers'} selected`;
 
   return createPortal(
@@ -622,8 +779,8 @@ export default function EventModal({
             </h3>
             <p className="text-xs font-semibold text-[#414141]/60 mt-1">
               {isEdit
-                ? 'Change the name, teachers, dates, simulators and rooms. The access code stays the same.'
-                : 'Guests join with the code; the event occupies the selected simulators and rooms on the calendar.'}
+                ? 'Change the name, teachers, dates, simulators and rooms.'
+                : 'The event books the selected rooms and simulators. Whoever checks in at one of its rooms during the event is counted as present.'}
             </p>
           </div>
           <button
@@ -694,53 +851,6 @@ export default function EventModal({
           </div>
 
           <div>
-            <label htmlFor="event-modal-code" className={LABEL_CLASS}>
-              Access code
-            </label>
-            {isEdit ? (
-              <>
-                <input
-                  id="event-modal-code"
-                  type="text"
-                  value={form.code}
-                  readOnly
-                  aria-readonly="true"
-                  spellCheck={false}
-                  className={`${INPUT_CLASS} font-mono text-sm uppercase min-w-0 sm:flex-1 bg-[#DCDCDC]/25 text-[#414141]/70 cursor-default focus:ring-0`}
-                />
-                <p className={HINT_CLASS}>The code cannot be changed after creation.</p>
-              </>
-            ) : (
-              // Stacks on narrow screens so the code is never clipped next to the button.
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <input
-                  id="event-modal-code"
-                  type="text"
-                  value={form.code}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))
-                  }
-                  autoCapitalize="characters"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="GUEST-XXXX-XXXX"
-                  disabled={busy}
-                  className={`${INPUT_CLASS} font-mono text-sm uppercase min-w-0 sm:flex-1`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setForm((f) => ({ ...f, code: generateEventCode() }))}
-                  disabled={busy}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-[#DCDCDC] bg-[#FFFFFF] text-[#414141]/80 hover:bg-[#DCDCDC]/20 transition-colors shrink-0 self-start sm:self-auto disabled:opacity-70"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Regenerate
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div>
             <span className={LABEL_CLASS}>Start</span>
             <div className="grid grid-cols-2 gap-3">
               <input
@@ -764,19 +874,7 @@ export default function EventModal({
           </div>
 
           <div>
-            <div className="flex items-center mb-1.5">
-              <span className="text-sm font-bold text-[#414141]">End</span>
-              {isEdit && (
-                <button
-                  type="button"
-                  onClick={clearDates}
-                  disabled={busy}
-                  className="text-[11px] font-semibold text-[#78003F] hover:underline ml-auto disabled:opacity-70"
-                >
-                  Clear dates
-                </button>
-              )}
-            </div>
+            <span className={LABEL_CLASS}>End</span>
             <div className="grid grid-cols-2 gap-3">
               <input
                 type="date"
@@ -798,11 +896,6 @@ export default function EventModal({
               />
             </div>
             <p className={HINT_CLASS}>Times are in your local time zone.</p>
-            {isEdit && (
-              <p className={HINT_CLASS}>
-                Leave both empty to take the event off the calendar. Guests can still join with the code.
-              </p>
-            )}
           </div>
 
           <div>
@@ -828,7 +921,7 @@ export default function EventModal({
           </div>
 
           <div>
-            <span className={LABEL_CLASS}>Rooms</span>
+            <span className={LABEL_CLASS}>Rooms (at least one)</span>
             {roomList.length === 0 ? (
               <p className="text-xs font-medium text-[#414141]/50">
                 No rooms found for your center.
@@ -861,11 +954,14 @@ export default function EventModal({
             )}
           </div>
 
+          {isEdit && <AttendeesBlock roster={roster} />}
+          {isEdit && <FeedbackBlock feedback={feedback} />}
+
           <div className="flex flex-col gap-3 pt-1">
             {isEdit && confirmDelete && (
               <div className="bg-[#E64164]/10 border border-[#E64164]/20 rounded-[16px] p-4 text-sm">
                 <p className="font-semibold text-[#414141]">
-                  Delete this event? Guests will no longer be able to join with this code.
+                  Delete this event? It disappears from the calendar.
                 </p>
                 <div className="flex flex-wrap gap-2 mt-3">
                   <button

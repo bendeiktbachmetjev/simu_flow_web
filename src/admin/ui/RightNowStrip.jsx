@@ -12,6 +12,7 @@ const ROLE_WORDS = {
   teacher: ['teacher', 'teachers'],
   resident: ['resident', 'residents'],
   guest: ['guest', 'guests'],
+  admin: ['admin', 'admins'],
 };
 
 const REFRESH_CLASS =

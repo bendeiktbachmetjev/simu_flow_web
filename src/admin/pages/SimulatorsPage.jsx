@@ -303,7 +303,7 @@ export default function SimulatorsPage() {
         ghost: row.bookedHours,
         sub: plural(row.sessions, 'session', 'sessions'),
       })),
-      // Removed simulators keep their bookings, but nobody can tap in on them: use is unknown, not zero.
+      // Removed simulators keep their bookings, but no use can be credited to them: unknown, not zero.
       ...data.removed.map((row) => ({
         key: `removed-${row.number}`,
         label: row.label,
@@ -517,7 +517,7 @@ export default function SimulatorsPage() {
             <h2 className="sr-only">Key numbers</h2>
             <div className={KPI_GRID}>
               <KpiTile
-                label="In use (NFC)"
+                label="In use"
                 value={totals?.utilisationPct ?? null}
                 format="pct"
                 sub={
@@ -588,7 +588,7 @@ export default function SimulatorsPage() {
               empty={{
                 icon: Scale,
                 title: `No simulator sessions or bookings ${span}`,
-                hint: "A session starts with a tap on a simulator's NFC tag; bookings come from the calendar.",
+                hint: 'Use comes from classes and events that someone checked in to; bookings come from the calendar.',
                 action: 'widen',
               }}
               table={simulatorTable}
@@ -608,7 +608,7 @@ export default function SimulatorsPage() {
               empty={{
                 icon: Clock,
                 title: `No simulator sessions ${span}`,
-                hint: "A session starts with a tap on a simulator's NFC tag.",
+                hint: 'A session = one person checked in to a class or event that booked the simulator.',
                 action: 'widen',
               }}
               table={timeTable}

@@ -12,6 +12,7 @@ import { computeClasses } from './classes.js';
 import { computeSimulators } from './simulators.js';
 import { computeRooms } from './rooms.js';
 import { computeGuests } from './guests.js';
+import { computeFeedback } from './feedback.js';
 import { comparable, effectiveRange, inPeriod, makeDelta } from './shared.js';
 
 const ROUTES = {
@@ -62,6 +63,7 @@ const compute = (ds, ref, period) => ({
   // Default horizon 'elapsed': highlights and KPIs never count future bookings.
   rooms: computeRooms(ds, ref, period),
   guests: computeGuests(ds, ref, period),
+  feedback: computeFeedback(ds, ref, period),
 });
 
 // ---------------------------------------------------------------------------
@@ -286,14 +288,14 @@ const teachingCandidates = ({ classes }, { pastEvents }) => [
 
 const equipmentCandidates = ({ simulators, rooms }) => [
   () => {
-    // Total NFC use of the period is compared, so "barely used" can never be an artefact of
-    // use that happened outside the booked hours.
+    // Total recorded use of the period (attended bookings + old NFC sessions) is compared, so
+    // "barely used" can never be an artefact of use that happened outside the booked hours.
     const idle = simulators.perSimulator.filter(
       (row) => row.bookedHours >= MIN_BOOKED_HOURS && row.hours <= MAX_USED_SHARE * row.bookedHours
     );
     const top = strictLeader(idle, (row) => row.bookedHours - row.hours);
     if (!top) return null;
-    const used = top.hours > 0 ? `NFC shows ${fmt.hours(top.hours)} of use.` : 'NFC shows no use.';
+    const used = top.hours > 0 ? `recorded use is ${fmt.hours(top.hours)}.` : 'no use was recorded.';
     return insight('bookedUnused', 'D', 'attention', [
       bold(`Simulator ${top.number}`),
       plain(` was booked for ${fmt.hours(top.bookedHours)}; ${used}`),
@@ -350,6 +352,8 @@ const SUMMARY_METRICS = [
   { metric: 'room_occupancy_pct', unit: '%', kind: 'pp', pick: (m) => m.rooms.totals.occupancyPct },
   { metric: 'rooms_used', unit: 'rooms', kind: 'pct', pick: (m) => m.rooms.totals.roomsUsed },
   { metric: 'guest_registrations', unit: 'registrations', kind: 'pct', pick: (m) => m.guests.totals.registrations },
+  { metric: 'feedback_responses', unit: 'responses', kind: 'pct', pick: (m) => m.feedback.totals.responses },
+  { metric: 'feedback_avg_rating', unit: 'of 5', kind: 'abs', pick: (m) => m.feedback.totals.avgRating },
 ];
 
 // Last day inside an exclusive end; never before the first day.
@@ -426,6 +430,7 @@ export const computeOverview = (ds, ref, period, prevPeriod = null) => {
     unattributed: cur.visitors.unattributed,
     classTotals: cur.classes.totals,
     simulatorTotals: cur.simulators.totals,
+    feedback: cur.feedback.totals,
     summary: buildSummary(cur, prev, period, prevPeriod),
   };
 };

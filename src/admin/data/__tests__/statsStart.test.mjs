@@ -185,7 +185,9 @@ test('rows dated before 1 Sep 2026 are dropped once, in buildDataset', () => {
   const ds = buildDataset(boundaryRaw(), ref, NOW);
 
   assert.equal(ds.statsStart, '2026-09-01');
-  assert.deepEqual(ds.quality.beforeStart, { centerSessions: 4, simSessions: 1, schedules: 1, events: 1, guests: 1 });
+  assert.deepEqual(ds.quality.beforeStart, {
+    centerSessions: 4, simSessions: 1, schedules: 1, events: 1, guests: 1, attendance: 0, feedbackResponses: 0,
+  });
   assert.deepEqual(ds.visits.map((v) => v.id), ['cs-sep']);
   assert.deepEqual(ds.unattributed, { visits: 0, people: 0, items: [] });
   assert.deepEqual(ds.quality.shortTapMs, [], 'a pilot accidental tap is not even a data note');
@@ -216,7 +218,10 @@ test('rows before 1 Sep 2026 count nowhere, even in a period that reaches back',
 
   [thisYear, wide].forEach((period) => {
     const visitors = computeVisitors(ds, ref, period);
-    assert.equal(visitors.totals.visits, 1, period.key);
+    // 1 entrance visit + the September website sign-up (spec §5: sign-ups are visitors);
+    // the August sign-up stays out like every other pilot row.
+    assert.equal(visitors.totals.visits, 2, period.key);
+    assert.equal(visitors.byRole.find((row) => row.role === 'webGuest').visits, 1, period.key);
     assert.deepEqual(visitors.unattributed, { visits: 0, people: 0 }, period.key);
     assert.deepEqual(visitors.dataNotes, [], period.key);
     assert.equal(computeSimulators(ds, ref, period).totals.sessions, 1, period.key);

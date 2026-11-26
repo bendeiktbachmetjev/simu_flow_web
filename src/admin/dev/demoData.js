@@ -2,7 +2,7 @@
 // with a dynamic import behind `import.meta.env.DEV`, so it never reaches a production bundle.
 //
 // The rows have exactly the column shapes of the Supabase queries (reference R1–R8, history
-// H1–H5, live), so they run through the same buildReference → buildDataset → metrics pipeline
+// H1–H8, live), so they run through the same buildReference → buildDataset → metrics pipeline
 // as real data — including the real defects: visits closed by the 20:00 cron, double entrance
 // taps, accidental taps, old classes that point at a removed simulator or an unlisted room.
 //
@@ -39,7 +39,17 @@ const KIND = {
   schedule: 12,
   guestReg: 13,
   foreign: 14,
+  attendance: 15,
+  feedback: 16,
+  question: 17,
+  admin: 18,
 };
+
+// Room check-ins (attendance, migration 046) began this many days ago; older days only have
+// the NFC history. The last weeks therefore hold both, like the real change-over: people with
+// an old app still tap the entrance, and those taps are not counted twice.
+const CHECKIN_DAYS = 21;
+const FEEDBACK_QUESTIONS = 6;
 
 // ---------------------------------------------------------------------------
 // Seeded randomness
@@ -1119,6 +1129,129 @@ const simulateToday = (world, nowMs) => {
 };
 
 // ---------------------------------------------------------------------------
+// Room check-ins and feedback
+// ---------------------------------------------------------------------------
+
+const ADMIN_USER_ID = uid(KIND.admin, 0, 0);
+
+// One attendance row per person and booking. `people` = [userId, personRole] in check-in order.
+const attendanceRowsOf = (booking, people, rng, nowMs) => {
+  const rows = [];
+  const seen = new Set();
+  people.forEach(([userId, role], i) => {
+    if (seen.has(userId)) return;
+    seen.add(userId);
+    const manual = rng.chance(0.05);
+    // NFC check-ins cluster around the start (the window opens 30 min early); a manual entry is
+    // added by the organiser later on.
+    const checkedInMs = manual
+      ? booking.startMs + rng.int(10, 60) * MIN
+      : booking.startMs + rng.int(-25, 20) * MIN + rng.int(0, 59999);
+    if (checkedInMs > nowMs) return;
+    rows.push({
+      id: uid(KIND.attendance, booking.dayNum, booking.seq * 1000 + i),
+      user_id: userId,
+      person_role: role,
+      source_kind: booking.kind,
+      source_id: booking.id,
+      title: booking.title,
+      starts_at: iso(booking.startMs),
+      ends_at: iso(booking.endMs),
+      rooms: [...booking.rooms],
+      simulators: [...booking.sims],
+      room_name: manual ? null : booking.rooms[rng.int(0, booking.rooms.length - 1)] ?? null,
+      checked_in_at: iso(checkedInMs),
+      method: manual ? 'manual' : 'nfc',
+    });
+  });
+  return rows;
+};
+
+// Check-ins of one day: its classes (`plans` from simulateDay) and its events.
+const checkInRowsOfDay = (world, dayNum, plans, events, nowMs) => {
+  const rows = [];
+  plans.forEach((plan) => {
+    const rng = makeRng(hash32(15, dayNum, plan.index));
+    const people = [];
+    if (rng.chance(0.95)) people.push([world.teachers[plan.teacher].id, 'teacher']);
+    plan.groups.forEach((group) => {
+      (world.groupMembers.get(`${plan.course}|${group}`) || []).forEach((student) => {
+        if (rng.chance(0.2 + 0.75 * student.reliability)) people.push([student.id, 'student']);
+      });
+    });
+    // Anybody may check in, not only the class's groups.
+    for (let i = rng.int(0, 2); i > 0; i -= 1) people.push([rng.pick(world.regulars).id, 'student']);
+    if (rng.chance(0.15)) people.push([rng.pick(world.residents).id, 'resident']);
+    rows.push(...attendanceRowsOf({
+      kind: 'class', id: plan.id, title: null, dayNum, seq: plan.index,
+      startMs: wallToUtcMs(dayNum, plan.startMin), endMs: wallToUtcMs(dayNum, plan.endMin),
+      rooms: plan.rooms, sims: plan.sims,
+    }, people, rng, nowMs));
+  });
+  events.forEach((event) => {
+    if (event.dayNum !== dayNum || event.quiet) return;
+    const rng = makeRng(hash32(16, event.index));
+    const people = [];
+    event.teacherIndexes.forEach((i) => people.push([world.teachers[i].id, 'teacher']));
+    if (rng.chance(0.6)) people.push([ADMIN_USER_ID, 'admin']);
+    event.guests.forEach((guest) => {
+      if (rng.chance(0.9)) people.push([guest.id, 'guest']);
+    });
+    // Guests who registered in the app without a code: not in the Reference, counted by role.
+    for (let i = rng.int(1, 5); i > 0; i -= 1) people.push([uid(KIND.guestUser, 1, event.index * 10 + i), 'guest']);
+    world.residents.forEach((resident) => {
+      if (rng.chance(0.4)) people.push([resident.id, 'resident']);
+    });
+    for (let i = rng.int(3, 10); i > 0; i -= 1) people.push([rng.pick(world.regulars).id, 'student']);
+    if (rng.chance(0.3)) people.push([world.deletedUserIds[event.index % world.deletedUserIds.length], 'student']);
+    rows.push(...attendanceRowsOf({
+      kind: 'event', id: event.id, title: event.name, dayNum, seq: 500 + event.index,
+      startMs: event.startMs, endMs: event.endMs, rooms: event.rooms, sims: event.sims,
+    }, people, rng, nowMs));
+  });
+  return rows;
+};
+
+// Anonymous feedback for bookings that ended at least 30 min ago: some students, residents and
+// guests answer every question; each booking has its own general level.
+const feedbackOf = (attendance, nowMs) => {
+  const byBooking = new Map();
+  attendance.forEach((row) => {
+    const key = `${row.source_kind}:${row.source_id}`;
+    if (!byBooking.has(key)) byBooking.set(key, []);
+    byBooking.get(key).push(row);
+  });
+  const responses = [];
+  const answers = [];
+  let seq = 0;
+  byBooking.forEach((rows) => {
+    const first = rows[0];
+    const endMs = Date.parse(first.ends_at);
+    if (endMs + 30 * MIN > nowMs) return;
+    const rng = makeRng(hash32(17, Date.parse(first.starts_at) / MIN, rows.length));
+    const level = 3.4 + rng.next() * 1.5;
+    rows.forEach((row) => {
+      if (!['student', 'resident', 'guest'].includes(row.person_role) || !rng.chance(0.4)) return;
+      seq += 1;
+      const id = uid(KIND.feedback, 0, seq);
+      responses.push({
+        id,
+        source_kind: row.source_kind,
+        source_id: row.source_id,
+        starts_at: row.starts_at,
+        created_on: dateStr(dayNumOf(Math.min(nowMs, endMs + rng.int(30, 600) * MIN))),
+        person_role: row.person_role,
+      });
+      for (let q = 0; q < FEEDBACK_QUESTIONS; q += 1) {
+        const rating = clamp(Math.round(level + 0.8 * (rng.next() + rng.next() - 1)), 1, 5);
+        answers.push({ response_id: id, question_id: uid(KIND.question, 0, q), rating });
+      }
+    });
+  });
+  return { responses, answers };
+};
+
+// ---------------------------------------------------------------------------
 // Anonymous guest registrations (public sign-in form)
 // ---------------------------------------------------------------------------
 
@@ -1218,7 +1351,10 @@ export function makeDemoReferenceRows() {
   };
 }
 
-/** Full history (queries H1–H5): about 16 months up to `nowMs`, plus classes and events of the next 4 weeks. */
+/**
+ * Full history (queries H1–H8): about 16 months up to `nowMs`, plus classes and events of the
+ * next 4 weeks; room check-ins and their feedback for the last CHECKIN_DAYS days.
+ */
 export function makeDemoRaw(nowMs) {
   assertNow(nowMs);
   const world = getWorld();
@@ -1231,6 +1367,7 @@ export function makeDemoRaw(nowMs) {
   const centerSessions = [];
   const simSessions = [];
   const schedules = [];
+  const attendance = [];
   let ensuredUpcoming = 0;
 
   for (let dayNum = startDay; dayNum <= todayNum + UPCOMING_DAYS; dayNum += 1) {
@@ -1257,7 +1394,12 @@ export function makeDemoRaw(nowMs) {
     centerSessions.push(...day.visitRows);
     simSessions.push(...day.sessionRows);
     schedules.push(...day.classRows);
+    if (dayNum > todayNum - CHECKIN_DAYS && dayNum <= todayNum) {
+      attendance.push(...checkInRowsOfDay(world, dayNum, day.plans, dayEvents, nowMs));
+    }
   }
+  attendance.sort((a, b) => (a.starts_at < b.starts_at ? -1 : a.starts_at > b.starts_at ? 1 : a.id < b.id ? -1 : 1));
+  const feedback = feedbackOf(attendance, nowMs);
 
   return {
     centerSessions,
@@ -1275,12 +1417,16 @@ export function makeDemoRaw(nowMs) {
         ends_at: iso(event.endMs),
       })),
     guests: makeGuestRows(events, startDay, todayNum, nowMs),
+    attendance,
+    feedbackResponses: feedback.responses,
+    feedbackAnswers: feedback.answers,
   };
 }
 
 /**
- * Live rows at `nowMs`: today's visits, open simulator sessions, and what the RPC
- * resource_availability(now, now + 1 min) would return (one row per busy simulator or room).
+ * Live rows at `nowMs`: today's visits, open simulator sessions, check-ins of bookings that have
+ * not ended, and what the RPC resource_availability(now, now + 1 min) would return (one row per
+ * busy simulator or room).
  */
 export function makeDemoLive(nowMs) {
   assertNow(nowMs);
@@ -1317,8 +1463,23 @@ export function makeDemoLive(nowMs) {
       (a.busy_from < b.busy_from ? -1 : a.busy_from > b.busy_from ? 1 : 0)
   );
 
+  const attendanceNow = checkInRowsOfDay(world, today.todayNum, today.plans, today.events, nowMs)
+    .filter((row) => Date.parse(row.ends_at) > nowMs)
+    .map((row) => ({
+      id: row.id,
+      user_id: row.user_id,
+      person_role: row.person_role,
+      source_kind: row.source_kind,
+      source_id: row.source_id,
+      starts_at: row.starts_at,
+      ends_at: row.ends_at,
+      simulators: row.simulators,
+      checked_in_at: row.checked_in_at,
+    }));
+
   return {
     centerSessionsToday: today.visitRows,
+    attendanceNow,
     openSimSessions: today.sessionRows
       .filter((row) => row.end_time === null)
       .map((row) => ({ id: row.id, simulator_id: row.simulator_id, user_id: row.user_id, start_time: row.start_time })),

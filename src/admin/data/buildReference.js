@@ -51,8 +51,10 @@ export function buildReference(university, rows, loadedAt) {
 
   const residents = asArray(rows?.residents).map((row) => ({ id: row.id, specialty: asText(row.specialty) || null }));
 
-  // guest_users.university is the guest's OWN institution (free text), so app guests are
-  // scoped through the event code they joined with, never through that column.
+  // Older guest_users rows hold the guest's OWN institution in `university` (free text), so app
+  // guests are scoped through the event code they joined with, never through that column. Guests
+  // who registered without a code (room attendance, migration 046) are not listed here: their
+  // check-ins carry the role ('guest') and are scoped by the attendance row's university.
   const eventCodeIds = new Set(asArray(rows?.eventCodes ?? rows?.event_codes).map((row) => row.id));
   const guestUsers = asArray(rows?.guestUsers ?? rows?.guest_users)
     .filter((row) => row.code_id != null && eventCodeIds.has(row.code_id))

@@ -1,7 +1,9 @@
-// Visitors from outside: anonymous registrations from the public sign-in form (country and
-// institution only — no names, not linked to events or entrance taps, shared by every
-// university using SimuFlow) and the guest events the center organised.
-import { PRIVACY_MIN_PEOPLE } from '../constants.js';
+// Visitors from outside: anonymous registrations from the public sign-in form on the website
+// (country and institution only — no names, not accounts, not linked to events or check-ins,
+// shared by every university using SimuFlow) and the events the center organised, with the
+// people who checked in to each of them, by role.
+import { PRIVACY_MIN_PEOPLE, ROLE_ORDER } from '../constants.js';
+import { bookingRating } from './feedback.js';
 import { NOT_SPECIFIED } from '../normalize.js';
 import { eventTotals, eventsInPeriod, hoursOf, inPeriod, makeSeries, pct, shareText } from './shared.js';
 
@@ -48,12 +50,15 @@ export const computeGuests = (ds, ref, period, { topN = 10 } = {}) => {
   const byAffiliation = named.slice(0, Math.max(0, topN));
   const shown = byAffiliation.reduce((total, row) => total + row.registrations, 0);
 
-  // App guests = accounts created with the access code of one of these events.
-  const eventIds = new Set(events.map((event) => event.id));
-  const appGuestAccounts = (ref?.guestUsers || []).filter((guest) => eventIds.has(guest.codeId)).length;
-  const appGuestVisits = (ds?.visits || []).filter(
-    (visit) => visit.role === 'guest' && inPeriod(visit.entryMs, period)
-  ).length;
+  // People checked in to these events (one per person and event), by role.
+  const eventAttendeesByRole = Object.fromEntries(ROLE_ORDER.map((role) => [role, 0]));
+  let eventAttendees = 0;
+  events.forEach((event) => {
+    eventAttendees += event.attendees || 0;
+    ROLE_ORDER.forEach((role) => {
+      eventAttendeesByRole[role] += event.attendeesByRole?.[role] || 0;
+    });
+  });
 
   return {
     totals: {
@@ -63,8 +68,8 @@ export const computeGuests = (ds, ref, period, { topN = 10 } = {}) => {
       abroadPct: pct(abroad, regs.length),
       abroadText: shareText(abroad, regs.length),
       ...eventTotals(events),
-      appGuestAccounts,
-      appGuestVisits,
+      eventAttendees,
+      eventAttendeesByRole,
     },
     series,
     byCountry,
@@ -73,7 +78,7 @@ export const computeGuests = (ds, ref, period, { topN = 10 } = {}) => {
       count: institutions.length - byAffiliation.length,
       registrations: regs.length - shown,
     },
-    // Newest first. The access code of an event is never loaded, so it cannot appear here.
+    // Newest first.
     events: [...events]
       .sort((a, b) => b.startMs - a.startMs)
       .map((event) => ({
@@ -84,7 +89,11 @@ export const computeGuests = (ds, ref, period, { topN = 10 } = {}) => {
         hours: hoursOf(event.durationMin),
         simulatorsBooked: event.simNumbers.length,
         roomsBooked: event.roomNames.length,
-        appGuests: event.appGuests,
+        attendees: event.attendees || 0,
+        attendeesByRole: event.attendeesByRole
+          ? { ...event.attendeesByRole }
+          : Object.fromEntries(ROLE_ORDER.map((role) => [role, 0])),
+        ...bookingRating(ds, 'event', event.id),
         status: event.status,
       })),
   };

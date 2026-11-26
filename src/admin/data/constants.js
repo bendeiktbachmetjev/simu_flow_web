@@ -19,6 +19,9 @@ export const VISIT_MIN_MIN = 1; // shorter = accidental tap
 export const VISIT_MAX_MIN = 480; // a visit never counts for more than 8 h
 export const VISIT_FALLBACK_MEDIAN_MIN = 120;
 
+// Attendance (room check-ins): a booking credits its scheduled length, never more than this.
+export const ATTENDANCE_MAX_MIN = 480;
+
 // Simulator session cleaning (simulator_sessions)
 export const SIM_MIN_MIN = 1;
 export const SIM_MAX_MIN = 240;
@@ -48,10 +51,18 @@ export const STORAGE = {
   demo: 'simuflow.admin.demo', // dev server only
 };
 
-export const ROLE_ORDER = ['student', 'teacher', 'resident', 'guest'];
+// Roles of people with an account. 'admin' only comes from attendance (an admin may check in
+// at a booking); the role tables of the Reference never give it.
+export const ROLE_ORDER = ['student', 'teacher', 'resident', 'guest', 'admin'];
 export const ROLE_LABELS = {
   student: 'Students',
   teacher: 'Teachers',
   resident: 'Residents',
   guest: 'Guests (app)',
+  admin: 'Admins',
+  webGuest: 'Guests (website)',
 };
+// Visitor groups of the "Who visits" breakdown: every role, then the website sign-ups
+// (public.guests — not accounts, so no hours and no simulators).
+export const WEB_GUEST = 'webGuest';
+export const VISITOR_GROUPS = [...ROLE_ORDER, WEB_GUEST];

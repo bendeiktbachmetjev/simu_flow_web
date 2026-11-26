@@ -50,7 +50,7 @@ const CHIP_OUTLINE =
 
 const MUTED_LINE = 'text-xs font-medium text-[#414141]/75';
 
-// The class list is the one wide table of the page: nine columns on screen, eight on paper.
+// The class list is the one wide table of the page: ten columns on screen, nine on paper.
 // Slightly tighter cells keep it inside the card without a sideways scroll (the outer edges stay
 // where every other table has them); on paper it also gets smaller type to fit an A4 page.
 const LIST_TABLE =
@@ -62,13 +62,15 @@ const plural = (n, one, many) => `${fmt.int(n)} ${n === 1 ? one : many}`;
 const STATUS = {
   held: { label: 'Held', className: CHIP_ON, order: 2 },
   no_activity: { label: 'No activity recorded', className: CHIP_BADGE, order: 1 },
-  // Guest events only: over, nothing tapped — guests rarely use NFC.
+  // Guest events only: over, and nobody checked in (nor anything on the older NFC records).
   past: { label: 'Past', className: CHIP_BADGE, order: 1 },
   upcoming: { label: 'Upcoming', className: CHIP_OUTLINE, order: 0 },
 };
 
-// Evidence flags of the metric, in the order they are shown. `guests` exists on guest events only.
+// Evidence of the metric, in the order it is shown: check-ins first, then the flags of the older
+// NFC records (`guests` exists on guest events only).
 const EVIDENCE = [
+  { key: 'attendees', label: (n) => `${fmt.int(n)} checked in` },
   { key: 'simulator', label: 'Simulator use' },
   { key: 'teacher', label: 'Teacher on site' },
   { key: 'students', label: 'Students on site' },
@@ -147,7 +149,7 @@ function EvidenceChips({ evidence }) {
     <ul className="flex flex-wrap gap-1 min-w-[208px] print:min-w-0">
       {found.map((item) => (
         <li key={item.key} className={CHIP_BADGE}>
-          {item.label}
+          {typeof item.label === 'function' ? item.label(evidence[item.key]) : item.label}
         </li>
       ))}
     </ul>
@@ -216,6 +218,20 @@ const LIST_COLUMNS = [
   },
   { key: 'evidence', header: 'Evidence', type: 'node', render: (row) => <EvidenceChips evidence={row.evidence} /> },
   {
+    key: 'rating',
+    header: 'Rating',
+    type: 'text',
+    sortValue: (row) => row.avgRating,
+    render: (row) =>
+      row.avgRating === null || row.avgRating === undefined ? (
+        fmt.empty
+      ) : (
+        <span className="whitespace-nowrap tabular-nums" title={plural(row.responses, 'response', 'responses')}>
+          {fmt.decimal(row.avgRating)} / 5
+        </span>
+      ),
+  },
+  {
     key: 'status',
     header: 'Status',
     type: 'node',
@@ -271,6 +287,9 @@ const CSV_COLUMNS = {
     csvColumn('rooms', 'text'),
     csvColumn('specialist_requested', 'text'),
     csvColumn('status', 'text'),
+    csvColumn('attendees', 'int'),
+    csvColumn('avg_rating', 'num'),
+    csvColumn('feedback_responses', 'int'),
   ],
 };
 
@@ -326,6 +345,9 @@ const CSV_ROWS = {
       rooms: row.rooms,
       specialist_requested: row.needsAssistance,
       status: row.status,
+      attendees: row.attendees,
+      avg_rating: row.avgRating,
+      feedback_responses: row.responses,
     })),
 };
 

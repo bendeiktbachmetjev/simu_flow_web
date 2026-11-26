@@ -223,7 +223,7 @@ export const eventTotals = (events) => {
     if (event.status !== 'upcoming') past += 1;
   });
   // guestEventsPast = started and no longer upcoming (comparable with an earlier window);
-  // guestEventsHeld = the subset with NFC evidence.
+  // guestEventsHeld = the subset with someone checked in (or, in older records, NFC evidence).
   return {
     guestEvents: events.length,
     guestEventsPast: past,

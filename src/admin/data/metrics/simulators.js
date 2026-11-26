@@ -1,13 +1,18 @@
-// Equipment: NFC sessions (device-occupied time, not person-hours) against open hours and
-// against what the calendar booked.
-//   utilisation % = session time inside Mon–Fri open hours ÷ open hours up to now
+// Equipment: simulator use against open hours and against what the calendar booked.
+// Use has two sources:
+//   attended bookings (since room check-ins) — a class or event with at least one person checked
+//     in uses its simulators for its booked time (at most 8 h); bookings of one simulator are
+//     merged, so a group counts once. `sessions` = person-sessions: check-ins × their simulators.
+//   old NFC sessions on a simulator tag — measured device time, cleaned as before.
+// Time that both sources cover is counted once.
+//   utilisation % = use inside Mon–Fri open hours ÷ open hours up to now
 //   booked %      = class + event reservations (merged per simulator, open hours, up to now)
 //                   ÷ the same open hours
 // A session belongs to the period / bucket that contains its start. Simulator numbers that
 // match no current simulator ("removed") are listed apart and never enter a total.
 import { CLOSE_HOUR, OPEN_HOUR } from '../constants.js';
 import { availability, dayKeyOf } from '../period.js';
-import { clipSegments, intersectSegments, mergeSegments, sumMinutes } from '../intervals.js';
+import { clipSegments, intersectSegments, mergeSegments, subtractSegments, sumMinutes } from '../intervals.js';
 import { removedSimulatorLabel, simKey } from '../clean/bookings.js';
 import {
   GUEST_EVENTS_LABEL,
@@ -73,7 +78,7 @@ export const computeSimulators = (ds, ref, period) => {
   const stats = new Map(
     simulators.map((simulator) => [
       simulator.id,
-      { sessions: 0, minutes: 0, openSegs: [], lastUsedMs: null, bookedSegs: [] },
+      { sessions: 0, minutes: 0, openSegs: [], lastUsedMs: null, bookedSegs: [], sessionSegs: [], useItems: [] },
     ])
   );
   const durations = [];
@@ -94,6 +99,7 @@ export const computeSimulators = (ds, ref, period) => {
     entry.sessions += 1;
     entry.minutes += minutes;
     entry.openSegs.push(...openSegs);
+    entry.sessionSegs.push(...exactSegments(session));
     durations.push(session.durationMin);
     sessionCount += 1;
     totalMin += minutes;
@@ -103,6 +109,40 @@ export const computeSimulators = (ds, ref, period) => {
     addTo(series[index], 'sessions', 1);
     bucketMinutes[index] += minutes;
     bucketOpenMinutes[index] += sumMinutes(openSegs);
+  });
+
+  // --- use (attended bookings) -------------------------------------------------------------
+  (ds?.simUse || []).forEach((item) => {
+    const entry = stats.get(item.simulatorId);
+    if (!entry) return;
+    if (item.startMs < period.toMs && (entry.lastUsedMs === null || item.startMs > entry.lastUsedMs)) {
+      entry.lastUsedMs = item.startMs;
+    }
+    if (!inPeriod(item.startMs, period)) return;
+    entry.useItems.push(item);
+    entry.sessions += item.people;
+    sessionCount += item.people;
+    durations.push(item.durationMin);
+    const index = indexOf(item.startMs);
+    if (index >= 0) addTo(series[index], 'sessions', item.people);
+  });
+  // Per simulator: the merged booking time, minus what an old NFC session already covers.
+  stats.forEach((entry) => {
+    if (entry.useItems.length === 0) return;
+    const fresh = subtractSegments(entry.useItems.flatMap((item) => item.segments), entry.sessionSegs);
+    const freshOpen = insideOpenHours(fresh);
+    const minutes = sumMinutes(fresh);
+    entry.minutes += minutes;
+    entry.openSegs.push(...freshOpen);
+    totalMin += minutes;
+    fresh.forEach((seg) => {
+      const index = indexOf(seg.date);
+      if (index >= 0) bucketMinutes[index] += seg.endMin - seg.startMin;
+    });
+    freshOpen.forEach((seg) => {
+      const index = indexOf(seg.date);
+      if (index >= 0) bucketOpenMinutes[index] += seg.endMin - seg.startMin;
+    });
   });
 
   // --- bookings ----------------------------------------------------------------------------

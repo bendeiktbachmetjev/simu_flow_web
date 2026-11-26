@@ -154,9 +154,7 @@ test('guest events: simulator session or an app guest of THIS event ⇒ held', (
 
   assert.deepEqual(items.map((e) => e.status), ['held', 'held', 'past', 'upcoming']);
   assert.equal(byId.e1.evidence.guests, true);
-  assert.equal(byId.e1.appGuests, 1);
   assert.deepEqual(byId.e2.usedSimNumbers, ['X1']);
-  assert.equal(byId.e2.appGuests, 0);
   assert.equal(byId.e4.title, 'Untitled event');
   assert.equal(byId.e1.title, 'Airway workshop');
   assert.equal(byId.e1.durationMin, 360);
@@ -196,8 +194,8 @@ test('buildDataset: exact Dataset shape, scoping and baselines', () => {
   const ds = buildDataset(raw, ref, NOW, ALL_DAYS); // June rows: the counted-window floor is off
 
   assert.deepEqual(Object.keys(ds).sort(), [
-    'baselines', 'bookingSegs', 'classes', 'events', 'firstActivityMs', 'guestRegs', 'id', 'lastActivityMs',
-    'nowMs', 'quality', 'simSessions', 'statsStart', 'unattributed', 'visits',
+    'attendance', 'baselines', 'bookingSegs', 'classes', 'events', 'feedback', 'firstActivityMs', 'guestRegs', 'id',
+    'lastActivityMs', 'nowMs', 'quality', 'simSessions', 'simUse', 'statsStart', 'unattributed', 'visits',
   ]);
   assert.equal(ds.nowMs, NOW);
   assert.equal(ds.statsStart, null);
@@ -211,9 +209,12 @@ test('buildDataset: exact Dataset shape, scoping and baselines', () => {
 
   assert.deepEqual(ds.baselines, { visitMedianMin: 120, visitSample: 2, simMedianMin: 20, simSample: 1 });
   assert.deepEqual(Object.keys(ds.quality).sort(), [
-    'beforeStart', 'removedSimRefs', 'shortTapMs', 'simSessions', 'unlistedRoomRefs', 'visits',
+    'attendance', 'beforeStart', 'removedSimRefs', 'replacedTapMs', 'shortTapMs', 'simSessions', 'unlistedRoomRefs',
+    'visits',
   ]);
-  assert.deepEqual(ds.quality.beforeStart, { centerSessions: 0, simSessions: 0, schedules: 0, events: 0, guests: 0 });
+  assert.deepEqual(ds.quality.beforeStart, {
+    centerSessions: 0, simSessions: 0, schedules: 0, events: 0, guests: 0, attendance: 0, feedbackResponses: 0,
+  });
   assert.deepEqual(ds.quality.visits, { raw: 3, invalid: 0, short: 1, merged: 0, imputed: 0, capped: 0, open: 0 });
   assert.deepEqual(ds.quality.shortTapMs, [localMs('2026-06-14 09:00')], 'only taps of known users');
   assert.equal(ds.quality.simSessions.outOfScope, 1);
@@ -221,7 +222,7 @@ test('buildDataset: exact Dataset shape, scoping and baselines', () => {
   assert.equal(ds.quality.unlistedRoomRefs, 1, 'room "Debriefing"');
 
   assert.deepEqual(ds.classes.map((c) => [c.id, c.status]), [['class-1', 'held'], ['class-2', 'upcoming']]);
-  assert.deepEqual(ds.classes[0].evidence, { simulator: true, teacher: true, students: true, studentsOnSite: 1 });
+  assert.deepEqual(ds.classes[0].evidence, { simulator: true, teacher: true, students: true, studentsOnSite: 1, attendees: 0 });
   assert.deepEqual(ds.events.map((e) => [e.id, e.status]), [['e1', 'upcoming']]);
 
   assert.equal(ds.firstActivityMs, localMs('2026-06-15 09:45'));

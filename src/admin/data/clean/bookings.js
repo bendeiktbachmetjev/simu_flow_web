@@ -54,6 +54,8 @@ export const buildClasses = (schedules, ref) => {
 
     classes.push({
       id: row.id,
+      // The lesson's topic (teacher_schedules.title, migration 046); null when not given.
+      title: (typeof row.title === 'string' && row.title.trim()) || null,
       teacherId: row.teacher_id ?? null,
       teacherShort: teacher?.shortName || UNKNOWN_TEACHER,
       clinicIds: knownClinics.map((clinic) => clinic.id),
@@ -81,13 +83,8 @@ export const buildClasses = (schedules, ref) => {
 
 // Undated or reversed events are skipped. durationMin is real elapsed time; `segments`
 // carry the wall-clock view used for room and simulator booking maths.
-export const buildEvents = (events, ref) => {
-  const guestsByCode = new Map();
-  (ref?.guestUsers || []).forEach((guest) => {
-    if (guest.codeId === null || guest.codeId === undefined) return;
-    guestsByCode.set(guest.codeId, (guestsByCode.get(guest.codeId) || 0) + 1);
-  });
-
+// Attendees (room check-ins) are added later by applyAttendance.
+export const buildEvents = (events) => {
   const items = [];
   (events || []).forEach((row) => {
     if (!row) return;
@@ -104,7 +101,6 @@ export const buildEvents = (events, ref) => {
       simNumbers: textList(row.allowed_simulators),
       roomNames: textList(row.rooms),
       status: null,
-      appGuests: guestsByCode.get(row.id) || 0,
       evidence: { ...emptyEvidence(), guests: false },
       usedSimNumbers: [],
     });

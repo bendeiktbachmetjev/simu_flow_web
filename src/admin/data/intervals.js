@@ -106,6 +106,29 @@ export const intersectSegments = (a, b) => {
   return result;
 };
 
+// Time in `a` that is NOT in `b` (each list is merged first).
+export const subtractSegments = (a, b) => {
+  const right = mergeSegments(b);
+  const result = [];
+  let j = 0;
+  mergeSegments(a).forEach((seg) => {
+    let { startMin } = seg;
+    while (j < right.length && (right[j].date < seg.date || (right[j].date === seg.date && right[j].endMin <= startMin))) {
+      j += 1;
+    }
+    let k = j;
+    while (k < right.length && right[k].date === seg.date && right[k].startMin < seg.endMin) {
+      const cut = right[k];
+      if (cut.startMin > startMin) result.push({ date: seg.date, startMin, endMin: cut.startMin });
+      startMin = Math.max(startMin, cut.endMin);
+      if (startMin >= seg.endMin) break;
+      k += 1;
+    }
+    if (startMin < seg.endMin) result.push({ date: seg.date, startMin, endMin: seg.endMin });
+  });
+  return result;
+};
+
 export const sumMinutes = (segs) =>
   (segs || []).reduce((total, seg) => total + Math.max(0, seg.endMin - seg.startMin), 0);
 

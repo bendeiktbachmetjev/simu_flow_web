@@ -1,5 +1,6 @@
-// Teaching: planned classes, which of them show NFC activity ("held"), who brings them
-// (clinic, year of study, teacher vs center) and the class list.
+// Teaching: planned classes, which of them were held (someone checked in, or — in the older
+// records — NFC activity), who brings them (clinic, year of study, teacher vs center) and the
+// class list with attendees and the average feedback rating.
 // A class belongs to the period that contains its date; a guest event to the period that
 // contains its start. Hours are CLASS hours — the planned length, not measured time.
 // "No activity recorded" is never called cancelled: cancelled classes are deleted.
@@ -19,6 +20,7 @@ import {
   shareText,
   wallMinuteOf,
 } from './shared.js';
+import { bookingRating } from './feedback.js';
 
 const KIND_LABELS = {
   teacher: 'Teacher classes',
@@ -63,9 +65,12 @@ export const computeClasses = (ds, ref, period) => {
       specialistCount += 1;
       specialistMin += item.durationMin;
     }
-    if (held && item.evidence?.studentsOnSite > 0) {
+    // Students present: checked-in students when the class has check-ins, otherwise the old
+    // match of the class's year + group at the entrance.
+    const studentsHere = item.attendees > 0 ? item.attendeesByRole?.student || 0 : item.evidence?.studentsOnSite || 0;
+    if (held && studentsHere > 0) {
       onSiteClasses += 1;
-      onSiteStudents += item.evidence.studentsOnSite;
+      onSiteStudents += studentsHere;
     }
 
     // A teacher can belong to several clinics: the class counts once for each of them.
@@ -144,7 +149,7 @@ export const computeClasses = (ds, ref, period) => {
       id: item.id,
       kind: 'class',
       isEvent: false,
-      title: null,
+      title: item.title ?? null,
       date: item.date,
       endDate: item.date,
       start: clock(item.startMin),
@@ -163,6 +168,9 @@ export const computeClasses = (ds, ref, period) => {
       status: item.status,
       needsAssistance: item.needsAssistance,
       evidence: item.evidence,
+      attendees: item.attendees ?? 0,
+      attendeesByRole: item.attendeesByRole ?? null,
+      ...bookingRating(ds, 'class', item.id),
     })),
     ...events.map((event) => ({
       id: event.id,
@@ -187,6 +195,9 @@ export const computeClasses = (ds, ref, period) => {
       status: event.status,
       needsAssistance: false,
       evidence: event.evidence,
+      attendees: event.attendees ?? 0,
+      attendeesByRole: event.attendeesByRole ?? null,
+      ...bookingRating(ds, 'event', event.id),
     })),
   ].sort((a, b) => b.startMs - a.startMs || compareIds(a.id, b.id));
 
@@ -208,7 +219,7 @@ export const computeClasses = (ds, ref, period) => {
       guestEventHours: guest.guestEventHours,
       guestEventsPast: guest.guestEventsPast,
       guestEventsHeld: guest.guestEventsHeld,
-      // Only classes where students of the class's year and group were matched on site.
+      // Only held classes with students present (checked in, or matched at the entrance before).
       avgStudentsOnSite: onSiteClasses > 0 ? round1(onSiteStudents / onSiteClasses) : null,
     },
     series,

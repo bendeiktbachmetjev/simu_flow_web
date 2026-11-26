@@ -1,6 +1,6 @@
 import React from 'react';
 import moment from 'moment';
-import { Headset, Ticket } from 'lucide-react';
+import { Headset, Plus, Ticket } from 'lucide-react';
 import {
   DAY_COL_MIN,
   LABEL_COL_WIDTH,
@@ -48,7 +48,7 @@ function WeekChip({ item, isToday, nowMin, rowKey, onOpenDay, onEditEvent, onHov
           : { backgroundImage: `linear-gradient(90deg, ${gradient[0]}, ${gradient[1]})` }
       }
       aria-label={`${item.timeLabel} ${
-        isEvent ? `guest event ${item.title}, edit` : `${item.teacher}, open day`
+        isEvent ? `event ${item.title}, edit` : `${item.teacher}, open day`
       }`}
       onMouseEnter={hover}
       onFocus={hover}
@@ -81,6 +81,7 @@ export default function WeekGrid({
   onToggleEmptyRooms,
   onOpenDay,
   onEditEvent,
+  onAddEvent,
   onHoverItem,
   onLeaveItem,
 }) {
@@ -92,33 +93,45 @@ export default function WeekGrid({
       <div className="grid mb-1" style={WEEK_GRID_STYLE}>
         <div className="sticky left-0 z-[2] bg-[#FFFFFF]" />
         {grid.days.map(d => (
-          <button
-            key={d.date}
-            type="button"
-            className={`group flex flex-col items-center justify-center gap-0.5 h-16 rounded-[12px] hover:bg-[#DCDCDC]/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40 ${
-              d.isWeekend ? 'bg-[#DCDCDC]/10' : ''
-            }`}
-            title={`Open ${moment(d.date, 'YYYY-MM-DD').format('dddd D MMMM')} in day view`}
-            onClick={() => onOpenDay?.(d.date, null)}
-          >
-            <span className="text-[10px] font-extrabold tracking-[0.08em] uppercase text-[#414141]/45">
-              {d.weekday}
-            </span>
-            <span
-              className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold ${
-                d.isToday
-                  ? 'bg-[#78003F] text-white'
-                  : d.isAnchor
-                    ? 'ring-1 ring-[#78003F] text-[#78003F]'
-                    : 'text-[#414141]'
+          <div key={d.date} className="relative min-w-0">
+            <button
+              type="button"
+              className={`group w-full flex flex-col items-center justify-center gap-0.5 h-16 rounded-[12px] hover:bg-[#DCDCDC]/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40 ${
+                d.isWeekend ? 'bg-[#DCDCDC]/10' : ''
               }`}
+              title={`Open ${moment(d.date, 'YYYY-MM-DD').format('dddd D MMMM')} in day view`}
+              onClick={() => onOpenDay?.(d.date, null)}
             >
-              {d.dayNum}
-            </span>
-            <span className="text-[10px] font-semibold text-[#414141]/40 truncate max-w-full px-1">
-              {d.countLabel}
-            </span>
-          </button>
+              <span className="text-[10px] font-extrabold tracking-[0.08em] uppercase text-[#414141]/45">
+                {d.weekday}
+              </span>
+              <span
+                className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold ${
+                  d.isToday
+                    ? 'bg-[#78003F] text-white'
+                    : d.isAnchor
+                      ? 'ring-1 ring-[#78003F] text-[#78003F]'
+                      : 'text-[#414141]'
+                }`}
+              >
+                {d.dayNum}
+              </span>
+              <span className="text-[10px] font-semibold text-[#414141]/40 truncate max-w-full px-1">
+                {d.countLabel}
+              </span>
+            </button>
+            {onAddEvent && (
+              <button
+                type="button"
+                className="absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center text-[#414141]/30 hover:text-[#78003F] hover:bg-[#78003F]/8 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40"
+                title={`Add event on ${moment(d.date, 'YYYY-MM-DD').format('dddd D MMMM')}`}
+                aria-label={`Add event on ${moment(d.date, 'YYYY-MM-DD').format('dddd D MMMM')}`}
+                onClick={() => onAddEvent(d.date)}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         ))}
       </div>
 

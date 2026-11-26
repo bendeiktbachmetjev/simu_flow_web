@@ -5,27 +5,27 @@
 // Plain language on purpose: the readers are the center's administrator and the dean.
 
 const BOOKED_VS_USED =
-  'Booked = calendar reservations up to today. Used = NFC sessions. Classes pre-select every simulator the teacher may use, so bookings run high.';
+  'Booked = calendar reservations up to today. Used = booked time of classes and events that someone checked in to (older records: NFC sessions on the simulator).';
 const CLASSES_BY_CLINIC =
   'A class counts once for each clinic of its teacher, so rows can add up to more than the total.';
 const ROOMS_HEAT =
   'From bookings, not live use. Colour is relative to the busiest slot; the number is the true share of room-hours booked.';
 const OVER_TIME =
-  'Visits by day, week or month of the tap-in. A person active in two buckets is counted once in each.';
+  'Visits by day, week or month of the session (a website sign-up: of the sign-up). A person active in two buckets is counted once in each.';
 const LIVE_NOW =
-  'In use = an NFC session is running on the simulator. Booked = a class or event reserves it at this minute. Rooms come from bookings, not live use. People who tapped in today and have not tapped out are counted as inside.';
+  'Inside = people checked in to a class or event that has not ended yet. In use = the simulators of a running class or event that someone checked in to. Booked = a class or event reserves it at this minute. Rooms come from bookings.';
 
 export const DEFINITIONS = {
   // --- Right now (Overview strip, Simulators live card) --------------------------------------
   liveNow: {
     short: LIVE_NOW,
-    long: 'A tap-in older than 8 hours, or a simulator session older than 4 hours, is treated as a forgotten tap-out and not shown as running.',
+    long: 'People check in by holding their phone to the NFC tag of the room. Older app versions still record entrance taps and simulator sessions; those count too, but a tap-in older than 8 hours, or a simulator session older than 4 hours, is treated as a forgotten tap-out and not shown as running.',
   },
 
   // --- Overview: headline numbers ------------------------------------------------------------
   studentVisits: {
-    short: 'Each tap-in counts once. Double taps are merged; taps under 1 minute are ignored.',
-    long: 'A visit belongs to the day of its tap-in. Visits by accounts that were deleted since are left out of every total.',
+    short: 'One visit = one check-in at a class or event (the student taps the NFC tag in the room).',
+    long: 'A visit belongs to the day of the session. Older records came from entrance taps; on a day a student also checked in at a session, those taps are not counted again. Entrance visits by accounts that were deleted since are left out; a check-in of a deleted account still counts.',
   },
   uniqueStudents: {
     short:
@@ -33,34 +33,37 @@ export const DEFINITIONS = {
     long: 'A student who came ten times counts once. Registered = student accounts of this university in SimuFlow today.',
   },
   classesHeld: {
-    short:
-      "Held = NFC activity during the class: simulator use, the teacher on site, or the class's students on site. Not an attendance list.",
-    long: "A class with none of these is shown as 'no activity recorded'. That is not the same as cancelled: cancelled classes are deleted and cannot be counted. Classes that have not started yet are 'upcoming'.",
+    short: 'Held = at least one person checked in to the class.',
+    long: "Classes from before check-ins (or with none) still count as held when the older NFC records show activity: simulator use, the teacher on site, or the class's students on site. A class with none of this is 'no activity recorded' — not the same as cancelled: cancelled classes are deleted. Classes that have not started yet are 'upcoming'.",
   },
   utilisation: {
     short:
-      'Hours with a running NFC session ÷ open hours (Mon–Fri 08–20, up to today). Public holidays are not excluded.',
-    long: 'Every simulator is assumed available on every working day since recording began. A group working on one simulator counts once: this is device time, not person-hours.',
+      'Booked time of classes and events that someone checked in to ÷ open hours (Mon–Fri 08–20, up to today). Public holidays are not excluded.',
+    long: 'This is no longer measured on the device: a simulator counts as used for the whole booked time (at most 8 h per booking) of every class or event it was booked for and someone checked in to. Overlapping bookings of one simulator count once. Older NFC sessions on the simulator are added, without counting the same time twice. Every simulator is assumed available on every working day since recording began.',
   },
   trainingHours: {
     short:
-      'Time students spent inside the center. If a student forgot to tap out, a typical visit length is used (never more than 8 h).',
-    long: 'The whole visit is credited to the day of the tap-in. Simulator hours are a different measure (device time) and are never added to training hours.',
+      'Booked length of every class or event a student checked in to (at most 8 h each).',
+    long: 'Not measured time: a check-in credits the scheduled length of the session, on its day. Older records are time inside the center from entrance taps (a typical visit length when a student forgot to tap out). Simulator hours are a different measure and are never added to training hours.',
   },
 
   // --- Overview: blocks ---------------------------------------------------------------------------
   activityOverTime: { short: OVER_TIME },
   highlights: { short: 'Computed from the numbers on this page.' },
   whoVisits: {
-    short: 'All roles that tap in are counted. Guests (app) = accounts created with an event code.',
+    short:
+      'Everyone who checked in, by role. Guests (app) = guest accounts in the app. Guests (website) = sign-ups on the public form: one visit each, no hours.',
   },
   studentsByYear: { short: "Year as written in the student's profile today." },
   classesByClinic: { short: CLASSES_BY_CLINIC },
   bookedVsUsed: { short: BOOKED_VS_USED },
   roomsHeat: { short: ROOMS_HEAT },
-  comingLater: {
+  feedback: {
     short:
-      'Coming later: training quality (feedback) and cost per student. SimuFlow does not collect this data yet.',
+      'After a session, people who checked in rate it with 1–5 stars. Average of every star answer of the sessions in this period. Anonymous.',
+  },
+  comingLater: {
+    short: 'Coming later: cost per student. SimuFlow does not collect this data yet.',
   },
 
   // --- Students -------------------------------------------------------------------------------------
@@ -77,12 +80,12 @@ export const DEFINITIONS = {
       "Faculty as typed at registration, cleaned up ('Medicina' → 'Medicine'). SimuFlow has no study-programme field yet. Faculties with fewer than 3 students are merged into Other.",
   },
   visitFrequency: { short: 'Number of visits per student in this period.' },
-  dataNotes: { short: 'Why totals may differ from raw tap counts.' },
+  dataNotes: { short: 'Why totals may differ from the raw records.' },
 
   // --- Classes --------------------------------------------------------------------------------------
   heldInferred: {
-    short: 'Held = inferred from NFC activity, not from an attendance list.',
-    long: "Evidence is a simulator session on a booked simulator, a visit of the teacher, or a visit of a student of the class's year and group — each inside the planned time.",
+    short: 'Held = at least one person checked in. Older classes: inferred from NFC activity.',
+    long: "For classes with no check-in, the older evidence still counts: a simulator session on a booked simulator, an entrance visit of the teacher, or of a student of the class's year and group — each inside the planned time.",
   },
   classesOverTime: {
     short:
@@ -92,7 +95,9 @@ export const DEFINITIONS = {
     short: 'Guest events are created by center staff; classes by teachers in the app.',
   },
   classesByYear: { short: 'Year chosen by the teacher when planning.' },
-  classList: { short: 'Evidence comes from NFC taps inside the class time.' },
+  classList: {
+    short: 'Attendees = people checked in. Rating = average stars of their feedback. Older evidence comes from NFC taps inside the class time.',
+  },
   classesNotRecorded: {
     short: 'Class type (BLS, ALS, OSCE…) and cancellations are not recorded in SimuFlow yet.',
   },
@@ -100,9 +105,11 @@ export const DEFINITIONS = {
   // --- Simulators -----------------------------------------------------------------------------------
   realUse: {
     short:
-      'Real use lies between the two: NFC misses use nobody tapped in; bookings overstate need. A group on one simulator counts once.',
+      'Used = booked time of sessions someone checked in to, not time measured on the device. A group on one simulator counts once.',
   },
-  simulatorHoursOverTime: { short: 'Device-occupied hours, not person-hours.' },
+  simulatorHoursOverTime: {
+    short: 'Hours of attended bookings per simulator (older records: NFC session time), not person-hours.',
+  },
   bookedByClinic: {
     short: 'Booked simulator-hours of a class are credited to every clinic of its teacher.',
   },
@@ -114,7 +121,7 @@ export const DEFINITIONS = {
   // --- Rooms ----------------------------------------------------------------------------------------
   roomsSource: {
     short:
-      'Rooms have no NFC tags: everything here comes from calendar bookings (classes + guest events), not from live use.',
+      'Everything here comes from calendar bookings (classes + events). People check in at the NFC tag of a room, but a booking counts whether or not anyone came.',
   },
   roomsFreeNow: { short: 'From bookings.' },
   roomOccupancy: {
@@ -129,14 +136,16 @@ export const DEFINITIONS = {
   // --- Guests ---------------------------------------------------------------------------------------
   guestsSource: {
     short:
-      'Guest registrations come from the public sign-in form. They are not linked to events or entrance taps, and the form is shared by every university using SimuFlow.',
+      'Guest registrations come from the public sign-in form on the website. They are not accounts and are not linked to events or check-ins, and the form is shared by every university using SimuFlow.',
   },
-  guestRegistrations: { short: 'Registrations = filled sign-in forms, not measured visits.' },
+  guestRegistrations: { short: 'Registrations = filled sign-in forms. Each one also counts as one visit by "Guests (website)".' },
   guestsByCountry: { short: 'Country as chosen in the form.' },
   guestsByInstitution: {
     short: 'Free text, cleaned up; institutions with fewer than 3 people are merged.',
   },
-  guestEvents: { short: 'Created by center staff in the calendar.' },
+  guestEvents: {
+    short: 'Created by center staff in the calendar. Attendees = people who checked in, by role.',
+  },
 };
 
 // DEFINITIONS[key].template with its {placeholders} filled in, e.g.

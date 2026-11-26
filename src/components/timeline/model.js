@@ -127,6 +127,11 @@ const wallMinutes = (m) => m.hours() * 60 + m.minutes();
 
 const dateLabelOf = (dateStr) => moment(dateStr, 'YYYY-MM-DD').format('ddd D MMM');
 
+// Shown for an event without a name. Event access codes are gone from every screen.
+export const UNNAMED_EVENT = 'Event';
+export const eventTitleOf = (ev) =>
+  (typeof ev?.event_name === 'string' && ev.event_name.trim()) || UNNAMED_EVENT;
+
 // Teachers attached to an event (event_codes.teacher_ids), resolved through the base
 // teacher map. An id that no longer resolves (teacher removed) is skipped rather than
 // shown as "Unknown": the event is still valid, it just has one leader fewer.
@@ -182,8 +187,8 @@ const byStartEndLabel = (a, b) =>
 // out per resource, by the day view, the week grid and the tooltip:
 // { id, kind, date, dateLabel, startMin, endMin, durationMin, timeLabel, label, placed,
 //   simNumbers, simNames, roomNames,
-//   class: scheduleId, teacher, teacherShort, gradient, note, course, groups, needsAssistance
-//   event: eventId, raw, title, code, startsAt, endsAt, spansBeyondDay, teacherNames, teacherShortNames }
+//   class: scheduleId, title, teacher, teacherShort, gradient, note, course, groups, needsAssistance
+//   event: eventId, raw, title, startsAt, endsAt, spansBeyondDay, teacherNames, teacherShortNames }
 // Input order matters: assignLanes sorts stably, so two items with the same start and
 // end keep their input order for lanes. buildDayReservations fans out in this order;
 // buildDayEntries sorts a copy for display.
@@ -222,6 +227,8 @@ const collectDayEntries = ({ base, schedules = [], events = [], date }) => {
       label: teacherShort,
       placed: simNumbers.length > 0 || roomNames.length > 0,
       scheduleId: s.id,
+      // The lesson's topic (teacher_schedules.title); '' when none was given.
+      title: typeof s.title === 'string' ? s.title.trim() : '',
       teacher,
       teacherShort,
       gradient: teacherInfo?.gradient || PILL_GRADIENTS[0],
@@ -244,7 +251,7 @@ const collectDayEntries = ({ base, schedules = [], events = [], date }) => {
       ? ev.allowed_simulators.map(n => String(n)).filter(Boolean)
       : [];
     const roomNames = Array.isArray(ev.rooms) ? ev.rooms.filter(Boolean) : [];
-    const title = ev.event_name || ev.code;
+    const title = eventTitleOf(ev);
     const { teacherNames, teacherShortNames } = eventTeachers(base, ev);
     entries.push({
       id: `${ev.id}-${date}`,
@@ -263,7 +270,6 @@ const collectDayEntries = ({ base, schedules = [], events = [], date }) => {
       eventId: ev.id,
       raw: ev, // un-clipped row: the edit modal must prefill from real starts_at/ends_at
       title,
-      code: ev.code,
       startsAt: ev.starts_at,
       endsAt: ev.ends_at,
       spansBeyondDay: clip.spansBeyondDay,
@@ -637,8 +643,7 @@ export const buildPeriodEvents = ({ events = [], mode = 'day', date, days, base 
 
     list.push({
       id: ev.id,
-      title: ev.event_name || ev.code,
-      code: ev.code,
+      title: eventTitleOf(ev),
       startsAt: ev.starts_at,
       endsAt: ev.ends_at,
       timeLabel,
