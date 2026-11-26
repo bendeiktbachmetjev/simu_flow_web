@@ -40,8 +40,6 @@ const KIND = {
   guestReg: 13,
   foreign: 14,
   attendance: 15,
-  feedback: 16,
-  question: 17,
   admin: 18,
 };
 
@@ -1212,43 +1210,44 @@ const checkInRowsOfDay = (world, dayNum, plans, events, nowMs) => {
   return rows;
 };
 
-// Anonymous feedback for bookings that ended at least 30 min ago: some students, residents and
+// Anonymous feedback for bookings that ended at least 30 min ago, as the database hands it out
+// (feedback_ratings): one sum per booking, never single responses. Some students, residents and
 // guests answer every question; each booking has its own general level.
-const feedbackOf = (attendance, nowMs) => {
+const feedbackRatingsOf = (attendance, nowMs) => {
   const byBooking = new Map();
   attendance.forEach((row) => {
     const key = `${row.source_kind}:${row.source_id}`;
     if (!byBooking.has(key)) byBooking.set(key, []);
     byBooking.get(key).push(row);
   });
-  const responses = [];
-  const answers = [];
-  let seq = 0;
+  const ratings = [];
   byBooking.forEach((rows) => {
     const first = rows[0];
-    const endMs = Date.parse(first.ends_at);
-    if (endMs + 30 * MIN > nowMs) return;
+    if (Date.parse(first.ends_at) + 30 * MIN > nowMs) return;
     const rng = makeRng(hash32(17, Date.parse(first.starts_at) / MIN, rows.length));
     const level = 3.4 + rng.next() * 1.5;
+    let responses = 0;
+    let answers = 0;
+    let ratingSum = 0;
     rows.forEach((row) => {
       if (!['student', 'resident', 'guest'].includes(row.person_role) || !rng.chance(0.4)) return;
-      seq += 1;
-      const id = uid(KIND.feedback, 0, seq);
-      responses.push({
-        id,
-        source_kind: row.source_kind,
-        source_id: row.source_id,
-        starts_at: row.starts_at,
-        created_on: dateStr(dayNumOf(Math.min(nowMs, endMs + rng.int(30, 600) * MIN))),
-        person_role: row.person_role,
-      });
+      responses += 1;
       for (let q = 0; q < FEEDBACK_QUESTIONS; q += 1) {
-        const rating = clamp(Math.round(level + 0.8 * (rng.next() + rng.next() - 1)), 1, 5);
-        answers.push({ response_id: id, question_id: uid(KIND.question, 0, q), rating });
+        answers += 1;
+        ratingSum += clamp(Math.round(level + 0.8 * (rng.next() + rng.next() - 1)), 1, 5);
       }
     });
+    if (responses === 0) return;
+    ratings.push({
+      source_kind: first.source_kind,
+      source_id: first.source_id,
+      starts_at: first.starts_at,
+      responses,
+      answers,
+      rating_sum: ratingSum,
+    });
   });
-  return { responses, answers };
+  return ratings;
 };
 
 // ---------------------------------------------------------------------------
@@ -1399,7 +1398,6 @@ export function makeDemoRaw(nowMs) {
     }
   }
   attendance.sort((a, b) => (a.starts_at < b.starts_at ? -1 : a.starts_at > b.starts_at ? 1 : a.id < b.id ? -1 : 1));
-  const feedback = feedbackOf(attendance, nowMs);
 
   return {
     centerSessions,
@@ -1418,8 +1416,7 @@ export function makeDemoRaw(nowMs) {
       })),
     guests: makeGuestRows(events, startDay, todayNum, nowMs),
     attendance,
-    feedbackResponses: feedback.responses,
-    feedbackAnswers: feedback.answers,
+    feedbackRatings: feedbackRatingsOf(attendance, nowMs),
   };
 }
 

@@ -203,21 +203,20 @@ export const attendanceRow = (userId, fields = {}) => {
   };
 };
 
-// One anonymous feedback response (migration 047) and its star answers.
-export const feedbackResponse = (fields = {}) => {
+// One row of feedback_ratings (migration 047): the feedback sums of one booking. Defaults to
+// the pinned class of 15 Jun 2026 10:00.
+export const feedbackRating = (fields = {}) => {
   const { starts, ...rest } = fields;
   return {
-    id: rest.id || nextId('fb'),
     source_kind: 'class',
     source_id: 'class-1',
     starts_at: stamp(starts ?? '2026-06-15 10:00'),
-    created_on: '2026-06-15',
-    person_role: 'student',
+    responses: 1,
+    answers: 6,
+    rating_sum: 24,
     ...rest,
   };
 };
-export const feedbackAnswers = (responseId, ratings) =>
-  ratings.map((rating, i) => ({ response_id: responseId, question_id: `q${i + 1}`, rating }));
 
 export const makeRaw = (overrides = {}) => ({
   centerSessions: [],
@@ -226,8 +225,7 @@ export const makeRaw = (overrides = {}) => ({
   events: [],
   guests: [],
   attendance: [],
-  feedbackResponses: [],
-  feedbackAnswers: [],
+  feedbackRatings: [],
   ...overrides,
 });
 

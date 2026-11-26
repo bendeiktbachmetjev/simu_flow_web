@@ -186,7 +186,7 @@ test('rows dated before 1 Sep 2026 are dropped once, in buildDataset', () => {
 
   assert.equal(ds.statsStart, '2026-09-01');
   assert.deepEqual(ds.quality.beforeStart, {
-    centerSessions: 4, simSessions: 1, schedules: 1, events: 1, guests: 1, attendance: 0, feedbackResponses: 0,
+    centerSessions: 4, simSessions: 1, schedules: 1, events: 1, guests: 1, attendance: 0, feedbackRatings: 0,
   });
   assert.deepEqual(ds.visits.map((v) => v.id), ['cs-sep']);
   assert.deepEqual(ds.unattributed, { visits: 0, people: 0, items: [] });

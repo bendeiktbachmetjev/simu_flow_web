@@ -1,61 +1,54 @@
-// feedback_responses + feedback_answers (migration 047) → anonymous ratings per booking.
-// Nothing here can point at a person: a response has no user id and no time finer than a day.
-// A response belongs to the period that contains the START of the booking it rates, the same
-// day a class or an event is counted on.
+// feedback_ratings rows (migration 047) → star ratings per booking.
+// The database never hands out single responses (they could point at a person): each row is the
+// sum for one class or event — { source_kind, source_id, starts_at, responses, answers,
+// rating_sum }. A booking's average is rating_sum / answers; a period's average is the sum of
+// rating_sum over the sum of answers (weighted by answers, never an average of averages).
+// A booking's feedback belongs to the period that contains its start, like the booking itself.
 import { dayKeyOf, toMs } from '../period.js';
 import { compareIds } from './visits.js';
 import { bookingKey } from './attendance.js';
 
 const KINDS = new Set(['class', 'event']);
+const count = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
 
 /**
- * responses: [{ id, source_kind, source_id, starts_at, created_on, person_role }]
- * answers:   [{ response_id, question_id, rating }]
- * → { responses: [{ id, kind, sourceId, key, startMs, dayKey, role, sum, count }], byBooking }
- *   byBooking: Map bookingKey → { responses, sum, count } (sum / count = the average rating).
- * Ratings outside 1–5 and answers of unknown responses are ignored; a response without a valid
- * answer still counts as a response (it may carry only a comment).
+ * rows: feedback_ratings rows, or null when the call failed.
+ * → { available, items: [{ kind, sourceId, key, startMs, dayKey, responses, answers, ratingSum }], byBooking }
+ * available = false: the numbers could not be loaded, so pages say "no data" instead of "none".
  */
-export const buildFeedback = (responseRows, answerRows) => {
-  const responses = [];
-  const byId = new Map();
-  (responseRows || []).forEach((row) => {
-    if (!row || row.id == null || byId.has(row.id) || !KINDS.has(row.source_kind) || row.source_id == null) return;
+export const buildFeedback = (rows) => {
+  const available = Array.isArray(rows);
+  const byBooking = new Map();
+  (available ? rows : []).forEach((row) => {
+    if (!row || !KINDS.has(row.source_kind) || row.source_id == null) return;
     const startMs = toMs(row.starts_at);
-    if (!Number.isFinite(startMs)) return;
-    const item = {
-      id: row.id,
+    const responses = count(row.responses);
+    const answers = count(row.answers);
+    const ratingSum = count(row.rating_sum);
+    if (!Number.isFinite(startMs) || responses === null || answers === null || ratingSum === null) return;
+    const key = bookingKey(row.source_kind, row.source_id);
+    const known = byBooking.get(key);
+    if (known) {
+      // One row per booking is the contract; a repeat is added rather than lost.
+      known.responses += responses;
+      known.answers += answers;
+      known.ratingSum += ratingSum;
+      return;
+    }
+    byBooking.set(key, {
       kind: row.source_kind,
       sourceId: row.source_id,
-      key: bookingKey(row.source_kind, row.source_id),
+      key,
       startMs,
       dayKey: dayKeyOf(startMs),
-      role: typeof row.person_role === 'string' ? row.person_role : null,
-      sum: 0,
-      count: 0,
-    };
-    byId.set(row.id, item);
-    responses.push(item);
+      responses,
+      answers,
+      ratingSum,
+    });
   });
-
-  (answerRows || []).forEach((row) => {
-    const item = row ? byId.get(row.response_id) : null;
-    const rating = Number(row?.rating);
-    if (!item || !Number.isInteger(rating) || rating < 1 || rating > 5) return;
-    item.sum += rating;
-    item.count += 1;
-  });
-
-  responses.sort((a, b) => a.startMs - b.startMs || compareIds(a.id, b.id));
-
-  const byBooking = new Map();
-  responses.forEach((item) => {
-    if (!byBooking.has(item.key)) byBooking.set(item.key, { responses: 0, sum: 0, count: 0 });
-    const booking = byBooking.get(item.key);
-    booking.responses += 1;
-    booking.sum += item.sum;
-    booking.count += item.count;
-  });
-
-  return { responses, byBooking };
+  const items = [...byBooking.values()].sort((a, b) => a.startMs - b.startMs || compareIds(a.key, b.key));
+  return { available, items, byBooking };
 };

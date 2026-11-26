@@ -562,6 +562,8 @@ function FeedbackCard({ feedback, firstLoad }) {
       <CardHeader title="Feedback" icon={Star} hintKey="feedback" />
       {firstLoad ? (
         <PlotLoading minHeight={48} />
+      ) : feedback?.available === false ? (
+        <p className={MUTED_LINE_CLASS}>No data: the feedback could not be loaded.</p>
       ) : responses === 0 ? (
         <p className={MUTED_LINE_CLASS}>No feedback for the sessions of this period yet.</p>
       ) : (

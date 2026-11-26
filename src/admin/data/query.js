@@ -178,3 +178,24 @@ export async function fetchInChunks(
   if (rows.length > maxRows) throw new DataError('TRUNCATED', null, { table });
   return rows;
 }
+
+/**
+ * One call whose failure must not sink the load around it (allOrNothing): never rejects.
+ * `build()` returns a query or rpc builder. → { data: [] | rows, error: null | DataError }.
+ * An abort is reported as an error too; the surrounding load handles its own abort.
+ */
+export async function fetchSoft(build, { signal, table = null } = {}) {
+  try {
+    assertNotAborted(signal, table);
+    let query = build();
+    if (signal && typeof query?.abortSignal === 'function') query = query.abortSignal(signal);
+    const response = await query;
+    assertNotAborted(signal, table);
+    if (response?.error) throw toDataError(response.error, { table, status: response.status });
+    return { data: Array.isArray(response?.data) ? response.data : [], error: null };
+  } catch (err) {
+    const error = toDataError(err, { table });
+    if (error.code !== 'ABORTED') console.error(error);
+    return { data: [], error };
+  }
+}

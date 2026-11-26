@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { buildDataset } from '../buildDataset.js';
 import { resolvePeriod } from '../period.js';
 import { subtractSegments } from '../intervals.js';
+import { allOrNothing, fetchSoft } from '../query.js';
 import { computeVisitors } from '../metrics/visitors.js';
 import { computeStudents } from '../metrics/students.js';
 import { computeClasses } from '../metrics/classes.js';
@@ -17,7 +18,7 @@ import { buildReference } from '../buildReference.js';
 import { makeDemoLive, makeDemoRaw, makeDemoReferenceRows } from '../../dev/demoData.js';
 import {
   makeRef, makeRaw, centerSession, simSession, schedule, eventCode, guestReg, attendanceRow,
-  feedbackResponse, feedbackAnswers, localMs, localIso, ALL_DAYS,
+  feedbackRating, localMs, localIso, ALL_DAYS,
 } from './fixtures.mjs';
 
 const ref = makeRef();
@@ -249,37 +250,62 @@ test('right now: people checked in to bookings that are still on; simulators of 
   );
 });
 
-test('feedback: average of every star answer, by the start of the rated booking', () => {
+test('feedback: a period average is weighted by answers, not an average of booking averages', () => {
   const ds = build({
     schedules: [pinnedClass()],
     events: [eventCode({ id: 'ev-a', starts: '2026-06-16 09:00', ends: '2026-06-16 12:00' })],
-    feedbackResponses: [
-      feedbackResponse({ id: 'fb1' }),
-      feedbackResponse({ id: 'fb2' }),
-      feedbackResponse({ id: 'fb3', source_kind: 'event', source_id: 'ev-a', starts: '2026-06-16 09:00' }),
-      feedbackResponse({ id: 'fb4', source_id: 'class-july', starts: '2026-07-20 10:00' }),
-    ],
-    feedbackAnswers: [
-      ...feedbackAnswers('fb1', [5, 4, 4]),
-      ...feedbackAnswers('fb2', [3, 9]), // 9 is not a star rating
-      ...feedbackAnswers('fb3', [5]),
-      ...feedbackAnswers('fb4', [1]),
-      ...feedbackAnswers('fb-unknown', [1]),
+    feedbackRatings: [
+      feedbackRating({ responses: 2, answers: 12, rating_sum: 54 }), // class-1: 4.5
+      feedbackRating({ source_kind: 'event', source_id: 'ev-a', starts: '2026-06-16 09:00', responses: 1, answers: 2, rating_sum: 4 }), // 2.0
+      feedbackRating({ source_id: 'class-july', starts: '2026-07-20 10:00', answers: 6, rating_sum: 6 }), // other period
+      feedbackRating({ source_id: 'broken', answers: -1 }), // not a count: ignored
     ],
   });
   const feedback = computeFeedback(ds, ref, june);
-  assert.deepEqual(feedback.totals, { responses: 3, ratings: 5, avgRating: 4.2, bookingsRated: 2 });
+  // (54 + 4) / (12 + 2) = 4.14 â†’ 4.1; the average of the two averages would be 3.3.
+  assert.deepEqual(feedback.totals, { available: true, responses: 3, ratings: 14, avgRating: 4.1, bookingsRated: 2 });
 
   const classes = computeClasses(ds, ref, june);
   const rated = (id) => classes.list.find((item) => item.id === id);
-  assert.deepEqual([rated('class-1').avgRating, rated('class-1').responses], [4, 2]);
-  assert.deepEqual([rated('ev-a').avgRating, rated('ev-a').responses], [5, 1]);
-  assert.deepEqual(computeGuests(ds, ref, june).events.map((row) => [row.id, row.avgRating]), [['ev-a', 5]]);
+  assert.deepEqual([rated('class-1').avgRating, rated('class-1').responses], [4.5, 2]);
+  assert.deepEqual([rated('ev-a').avgRating, rated('ev-a').responses], [2, 1]);
+  assert.deepEqual(computeGuests(ds, ref, june).events.map((row) => [row.id, row.avgRating, row.responses]), [['ev-a', 2, 1]]);
 
   const overview = computeOverview(ds, ref, june, null);
   assert.deepEqual(overview.feedback, feedback.totals);
-  assert.equal(overview.summary.find((row) => row.metric === 'feedback_avg_rating').value, 4.2);
-  assert.deepEqual(computeFeedback(build({}), ref, june).totals, { responses: 0, ratings: 0, avgRating: null, bookingsRated: 0 });
+  assert.equal(overview.summary.find((row) => row.metric === 'feedback_avg_rating').value, 4.1);
+  assert.equal(overview.summary.find((row) => row.metric === 'feedback_responses').value, 3);
+  assert.deepEqual(computeFeedback(build({}), ref, june).totals, {
+    available: true, responses: 0, ratings: 0, avgRating: null, bookingsRated: 0,
+  });
+});
+
+test('feedback fails soft: a failed feedback_ratings call leaves every other number and says "no data"', async () => {
+  // The loader's soft call never rejects, so allOrNothing still resolves.
+  const silence = console.error;
+  console.error = () => {};
+  try {
+    const failed = fetchSoft(() => Promise.resolve({ data: null, error: { message: 'not_allowed', code: '42501' } }), { table: 'feedback_ratings' });
+    const thrown = fetchSoft(() => { throw new Error('function feedback_ratings does not exist'); }, { table: 'feedback_ratings' });
+    const ok = fetchSoft(() => Promise.resolve({ data: [feedbackRating()], error: null }), { table: 'feedback_ratings' });
+    const [a, b, c, other] = await allOrNothing(null, () => [failed, thrown, ok, Promise.resolve('rest of the load')]);
+    assert.deepEqual([a.data, Boolean(a.error), b.data, Boolean(b.error), c.data.length, c.error, other], [[], true, [], true, 1, null, 'rest of the load']);
+  } finally {
+    console.error = silence;
+  }
+
+  // loadHistory hands the dataset null for a failed call.
+  const ds = build({ schedules: [pinnedClass()], attendance: [attendanceRow('s1', { id: 'a1' })], feedbackRatings: null });
+  assert.equal(ds.feedback.available, false);
+  assert.deepEqual(computeFeedback(ds, ref, june).totals, {
+    available: false, responses: null, ratings: null, avgRating: null, bookingsRated: null,
+  });
+  const row = computeClasses(ds, ref, june).list.find((item) => item.id === 'class-1');
+  assert.deepEqual([row.status, row.attendees, row.avgRating, row.responses], ['held', 1, null, null]);
+  const overview = computeOverview(ds, ref, june, null);
+  assert.equal(overview.feedback.available, false);
+  assert.equal(overview.summary.find((item) => item.metric === 'feedback_avg_rating').value, null);
+  assert.equal(computeVisitors(ds, ref, june).totals.visits, 1, 'the rest of the statistics is unaffected');
 });
 
 test('check-ins and feedback before 1 Sep 2026 are dropped with the other pilot rows', () => {
@@ -290,18 +316,17 @@ test('check-ins and feedback before 1 Sep 2026 are dropped with the other pilot 
         attendanceRow('s1', { id: 'at-aug', starts: '2026-08-31 10:00', ends: '2026-08-31 12:00' }),
         attendanceRow('s1', { id: 'at-sep', starts: '2026-09-01 10:00', ends: '2026-09-01 12:00' }),
       ],
-      feedbackResponses: [
-        feedbackResponse({ id: 'fb-aug', starts: '2026-08-31 10:00' }),
-        feedbackResponse({ id: 'fb-sep', starts: '2026-09-01 10:00' }),
+      feedbackRatings: [
+        feedbackRating({ source_id: 'cl-aug', starts: '2026-08-31 10:00', answers: 1, rating_sum: 1 }),
+        feedbackRating({ source_id: 'cl-sep', starts: '2026-09-01 10:00', answers: 1, rating_sum: 5 }),
       ],
-      feedbackAnswers: [...feedbackAnswers('fb-aug', [1]), ...feedbackAnswers('fb-sep', [5])],
     }),
     ref,
     now
   );
-  assert.deepEqual([ds.quality.beforeStart.attendance, ds.quality.beforeStart.feedbackResponses], [1, 1]);
+  assert.deepEqual([ds.quality.beforeStart.attendance, ds.quality.beforeStart.feedbackRatings], [1, 1]);
   assert.deepEqual(ds.attendance.map((item) => item.id), ['at-sep']);
-  assert.deepEqual(ds.feedback.responses.map((item) => [item.id, item.sum]), [['fb-sep', 5]]);
+  assert.deepEqual(ds.feedback.items.map((item) => [item.sourceId, item.ratingSum]), [['cl-sep', 5]]);
   assert.equal(ds.firstActivityMs, localMs('2026-09-01 00:00'), 'recording had begun before the window');
 });
 
@@ -318,7 +343,7 @@ test('subtractSegments keeps only the time the second list does not cover', () =
   assert.deepEqual(subtractSegments([], [seg('2026-06-15', 600, 720)]), []);
 });
 
-test('demo data: check-ins and feedback in the column shapes of the loaders (H6â€“H8, live)', () => {
+test('demo data: check-ins and feedback in the shapes of the loaders (H6, H7 feedback_ratings, live)', () => {
   const now = localMs('2026-11-26 11:30');
   const demoRef = buildReference('Vilnius University', makeDemoReferenceRows(), now);
   const raw = makeDemoRaw(now);
@@ -327,8 +352,7 @@ test('demo data: check-ins and feedback in the column shapes of the loaders (H6â
     'checked_in_at', 'ends_at', 'id', 'method', 'person_role', 'room_name', 'rooms', 'simulators', 'source_id',
     'source_kind', 'starts_at', 'title', 'user_id',
   ]);
-  assert.deepEqual(keys(raw.feedbackResponses), ['created_on', 'id', 'person_role', 'source_id', 'source_kind', 'starts_at']);
-  assert.deepEqual(keys(raw.feedbackAnswers), ['question_id', 'rating', 'response_id']);
+  assert.deepEqual(keys(raw.feedbackRatings), ['answers', 'rating_sum', 'responses', 'source_id', 'source_kind', 'starts_at']);
   const live = makeDemoLive(now);
   assert.ok(live.attendanceNow.length > 0, 'the demo day has people checked in right now');
   assert.deepEqual(keys(live.attendanceNow), [
@@ -337,7 +361,7 @@ test('demo data: check-ins and feedback in the column shapes of the loaders (H6â
 
   const ds = buildDataset(raw, demoRef, now);
   assert.equal(ds.quality.attendance.invalid, 0);
-  assert.ok(ds.attendance.length > 0 && ds.simUse.length > 0 && ds.feedback.responses.length > 0);
+  assert.ok(ds.attendance.length > 0 && ds.simUse.length > 0 && ds.feedback.items.length > 0);
   assert.ok(ds.quality.replacedTapMs.length > 0, 'the change-over weeks hold entrance taps on check-in days');
   const recent = resolvePeriod('custom', now, { custom: { from: '2026-11-09', to: '2026-11-26' } });
   const visitors = computeVisitors(ds, demoRef, recent);

@@ -213,7 +213,7 @@ test('buildDataset: exact Dataset shape, scoping and baselines', () => {
     'visits',
   ]);
   assert.deepEqual(ds.quality.beforeStart, {
-    centerSessions: 0, simSessions: 0, schedules: 0, events: 0, guests: 0, attendance: 0, feedbackResponses: 0,
+    centerSessions: 0, simSessions: 0, schedules: 0, events: 0, guests: 0, attendance: 0, feedbackRatings: 0,
   });
   assert.deepEqual(ds.quality.visits, { raw: 3, invalid: 0, short: 1, merged: 0, imputed: 0, capped: 0, open: 0 });
   assert.deepEqual(ds.quality.shortTapMs, [localMs('2026-06-14 09:00')], 'only taps of known users');

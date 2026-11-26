@@ -66,7 +66,7 @@ const DAY_OF_ROW = {
   guests: (row) => dayOfInstant(row.created_at),
   // Room check-ins and their feedback belong to the day their booking starts.
   attendance: (row) => dayOfInstant(row.starts_at),
-  feedbackResponses: (row) => dayOfInstant(row.starts_at),
+  feedbackRatings: (row) => dayOfInstant(row.starts_at),
 };
 
 // Rows dated before the counted window (STATS_START_DATE, see period.js) are split off here,
@@ -153,7 +153,8 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
   const { bookingSegs, removedSimRefs, unlistedRoomRefs } = buildBookingSegs(classes, events, ref);
   // Simulator use of attended bookings (no measured device time, no "next session cuts" rule).
   const { simUse, unknownSimRefs } = buildSimUse(byBooking, ref);
-  const feedback = buildFeedback(raw.feedbackResponses, rawInput?.feedbackAnswers);
+  // null = the feedback_ratings call failed: feedback is "no data", the rest loads as usual.
+  const feedback = buildFeedback(Array.isArray(rawInput?.feedbackRatings) ? raw.feedbackRatings : null);
 
   // First / last recorded activity. Classes count once they have started — a class planned
   // for next month is not activity yet.

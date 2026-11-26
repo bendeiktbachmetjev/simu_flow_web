@@ -1,18 +1,25 @@
 // The activity tables, full history, loaded once per session (all-or-nothing).
 // H1–H5 are not scoped by RLS and three have no university column, so each one is scoped
 // through the Reference: people by id, simulator sessions by simulator, classes by teacher.
-// H6–H8 (room check-ins and feedback, migrations 046/047) carry the university and are filtered
-// on it; feedback answers have no university column and are readable only through the admin's
-// own responses (RLS), so they are matched to the responses by id in buildDataset.
+// H6 (room check-ins, migration 046) carries the university and is filtered on it. H7 is the
+// feedback of the admin's own university as one sum per booking (rpc feedback_ratings, 047):
+// single responses are never readable, so nothing here can point at who wrote one.
 // Privacy: no names, no e-mails, no class notes, no feedback comments and never the event
 // access code.
 import { supabase } from '../../lib/supabase';
 import { DataError } from './errors.js';
-import { allOrNothing, fetchAllPages, fetchInChunks } from './query.js';
+import { STATS_START_DATE } from './constants.js';
+import { dateToMs } from './period.js';
+import { allOrNothing, fetchAllPages, fetchInChunks, fetchSoft } from './query.js';
+
+// Feedback exists only for bookings that have ended; the upper bound just has to lie beyond
+// every booking a page can show.
+const FEEDBACK_AHEAD_MS = 400 * 24 * 60 * 60 * 1000;
 
 /**
- * → raw = { centerSessions, simSessions, schedules, events, guests, attendance, feedbackResponses, feedbackAnswers }
+ * → raw = { centerSessions, simSessions, schedules, events, guests, attendance, feedbackRatings }
  * Rows keep the exact database column names; buildDataset does all cleaning.
+ * feedbackRatings is null when that one call failed (old database, no permission).
  */
 export async function loadHistory(ref, signal) {
   if (!ref?.university) throw new DataError('NO_UNIVERSITY');
@@ -22,7 +29,7 @@ export async function loadHistory(ref, signal) {
 
   try {
     const [
-      centerSessions, simSessions, schedules, events, guests, attendance, feedbackResponses, feedbackAnswers,
+      centerSessions, simSessions, schedules, events, guests, attendance, feedback,
     ] = await allOrNothing(signal, (linkedSignal) => [
       // H1 — no university column and no usable server-side filter: read all rows; buildDataset
       // keeps those whose user belongs to this university and counts the rest as unattributed.
@@ -98,30 +105,22 @@ export async function loadHistory(ref, signal) {
             .order('id'),
         { signal: linkedSignal, table: 'attendance' }
       ),
-      // H7 — anonymous feedback (no user id). The comment is never selected here.
-      fetchAllPages(
-        (selectOpts) =>
-          supabase
-            .from('feedback_responses')
-            .select('id, source_kind, source_id, starts_at, created_on, person_role', selectOpts)
-            .eq('university', university)
-            .order('starts_at')
-            .order('id'),
-        { signal: linkedSignal, table: 'feedback_responses' }
-      ),
-      // H8 — star answers; the primary key is (response_id, question_id).
-      fetchAllPages(
-        (selectOpts) =>
-          supabase
-            .from('feedback_answers')
-            .select('response_id, question_id, rating', selectOpts)
-            .order('response_id')
-            .order('question_id'),
-        { signal: linkedSignal, table: 'feedback_answers' }
+      // H7 — feedback, as per-booking sums only (feedback_ratings, migration 047): nobody may read
+      // single responses. Fails soft: without it the pages load and show feedback as "no data".
+      fetchSoft(
+        () =>
+          supabase.rpc('feedback_ratings', {
+            p_from: new Date(dateToMs(STATS_START_DATE)).toISOString(),
+            p_to: new Date(Date.now() + FEEDBACK_AHEAD_MS).toISOString(),
+          }),
+        { signal: linkedSignal, table: 'feedback_ratings' }
       ),
     ]);
 
-    return { centerSessions, simSessions, schedules, events, guests, attendance, feedbackResponses, feedbackAnswers };
+    return {
+      centerSessions, simSessions, schedules, events, guests, attendance,
+      feedbackRatings: feedback.error ? null : feedback.data,
+    };
   } catch (err) {
     if (err?.code !== 'ABORTED') console.error(err);
     throw err;
