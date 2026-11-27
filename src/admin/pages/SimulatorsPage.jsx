@@ -1,10 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarCheck, CalendarClock, Clock, RefreshCw, Scale } from 'lucide-react';
+import { CalendarCheck, CalendarClock, Clock, MapPin, RefreshCw, Scale } from 'lucide-react';
 import {
   BarList,
   BusyRegion,
   Card,
+  CardHeader,
   ChartCard,
+  DataTable,
+  DetailsPanel,
   ErrorBanner,
   FilterBar,
   InfoHint,
@@ -13,8 +16,12 @@ import {
   PageHeader,
   PrintAppendix,
   PrintHeader,
+  RowToggle,
   Segmented,
 } from '../ui';
+import { KIND_LABEL } from '../ui/sessionText.js';
+import { computeSimulatorHistory } from '../data/metrics/simulatorHistory.js';
+import { addDays, dayKeyOf } from '../data/period.js';
 import TimeColumns from '../charts/TimeColumns.jsx';
 import { useAnalytics, useSimulators } from '../context/AnalyticsContext.jsx';
 import { useLive } from '../context/useLive.js';
@@ -234,6 +241,106 @@ function RightNowCard({ live }) {
 }
 
 // ---------------------------------------------------------------------------
+// Block 0b — where the simulators are (the whole loaded history, not the period)
+// ---------------------------------------------------------------------------
+
+const HISTORY_COLUMNS = [
+  { key: 'startMs', header: 'Date', type: 'date', render: (row) => <span className="whitespace-nowrap">{fmt.dateTime(row.startMs)}</span> },
+  { key: 'name', header: 'Session', type: 'text', render: (row) => <span className="block min-w-[120px]">{row.name}</span> },
+  { key: 'kindLabel', header: 'Type', type: 'text' },
+  { key: 'roomText', header: 'Room(s)', type: 'text' },
+  { key: 'bookedBy', header: 'Booked by', type: 'text', render: (row) => <span className="block min-w-[120px]">{row.bookedBy ?? fmt.empty}</span> },
+  { key: 'checkedIn', header: 'Checked in', type: 'int', render: (row) => (row.checkedIn > 0 ? fmt.int(row.checkedIn) : fmt.empty) },
+];
+
+const roomText = (rooms) => (rooms.length > 0 ? rooms.join(' / ') : null);
+
+const historyRowsOf = (sessions) =>
+  sessions.map((item) => ({ ...item, kindLabel: KIND_LABEL[item.kind], roomText: roomText(item.rooms) }));
+
+const CSV_HISTORY = [
+  { key: 'number', header: 'simulator_number', type: 'text' },
+  { key: 'name', header: 'simulator_name', type: 'text' },
+  { key: 'session_start', header: 'session_start', type: 'datetime' },
+  { key: 'session', header: 'session', type: 'text' },
+  { key: 'kind', header: 'kind', type: 'text' },
+  { key: 'rooms', header: 'rooms', type: 'text' },
+  { key: 'booked_by', header: 'booked_by', type: 'text' },
+  { key: 'checked_in', header: 'checked_in', type: 'int' },
+];
+
+const NOW_BADGE = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E64164]/12 text-[#E64164]';
+
+function WhereCard({ simulators, history }) {
+  const [openId, setOpenId] = useState(null);
+  const open = simulators.find((simulator) => simulator.id === openId) || null;
+  const openSessions = open ? history?.[open.id]?.sessions ?? [] : [];
+
+  let body;
+  if (!history) body = <p className="text-xs font-medium text-[#414141]/60">Loading…</p>;
+  else if (simulators.length === 0) {
+    body = <p className="text-sm font-medium text-[#414141]/60">No simulators are listed for this university yet.</p>;
+  } else {
+    body = (
+      <ul aria-label="Where the simulators are" className="grid grid-cols-1 lg:grid-cols-2 gap-x-8">
+        {simulators.map((simulator) => {
+          const last = history[simulator.id]?.last ?? null;
+          return (
+            <li key={simulator.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2 border-b border-[#DCDCDC]/40 min-w-0">
+              <RowToggle open={simulator.id === openId} onToggle={() => setOpenId((id) => (id === simulator.id ? null : simulator.id))}>
+                {simulator.label}
+              </RowToggle>
+              {last ? (
+                <span className="flex items-baseline gap-2 min-w-0 ml-auto">
+                  <span className="text-sm font-semibold text-[#414141] break-words">{roomText(last.rooms) ?? fmt.empty}</span>
+                  {last.running ? (
+                    <span className={NOW_BADGE}>now</span>
+                  ) : (
+                    <span className="text-[11px] font-medium text-[#414141]/55 whitespace-nowrap">{fmt.dateTime(last.startMs)}</span>
+                  )}
+                </span>
+              ) : (
+                <span className="ml-auto text-xs font-medium text-[#414141]/55">no booking yet</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <Card as="section" padding="md" aria-label="Where the simulators are" className="mb-6">
+      <CardHeader
+        title="Where the simulators are"
+        icon={MapPin}
+        hint="The room of each simulator's latest class or event that has started. From the calendar, not from a tag on the device."
+        right={<InfoHint hintKey="lastBookedIn" label="Where the simulators are" />}
+      />
+      {body}
+      {open && (
+        <DetailsPanel title={`History of ${open.label}`} focusKey={open.id}>
+          <p className="mt-1 text-xs font-medium text-[#414141]/70">
+            {openSessions.length > 0
+              ? `${plural(openSessions.length, 'class or event', 'classes and events')} so far, newest first.`
+              : 'No class or event has booked it yet.'}
+          </p>
+          {openSessions.length > 0 && (
+            <DataTable
+              className="mt-3"
+              columns={HISTORY_COLUMNS}
+              rows={historyRowsOf(openSessions)}
+              maxHeight={360}
+              caption={`History of ${open.label}`}
+            />
+          )}
+        </DetailsPanel>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Block 2 — the sentence above the bars
 // ---------------------------------------------------------------------------
 
@@ -285,7 +392,9 @@ function Rise({ landed, index, className = '', children }) {
 
 export default function SimulatorsPage() {
   const { data, status, error, isRefetching, isStale, period, compareLabel, delta } = useSimulators();
-  const { lastUpdated, refresh } = useAnalytics();
+  const { lastUpdated, refresh, dataset, ref } = useAnalytics();
+  // "Where the simulators are" ignores the period: once per dataset, every started session.
+  const history = useMemo(() => (dataset && ref ? computeSimulatorHistory(dataset, ref) : null), [dataset, ref]);
   const live = useLive({ enabled: true });
   const { printing } = usePrintMode();
   const [mode, setMode] = useState('hours');
@@ -416,6 +525,28 @@ export default function SimulatorsPage() {
   // Same rows and the same rounded values as the table twins; read at click time.
   const exportTables = useMemo(() => {
     if (!data || !period) return [];
+    // The whole loaded history, so the file is named by the day it was exported, not by the period.
+    const historyExport = {
+      label: 'Simulator history',
+      filename: () => {
+        const today = dayKeyOf(Date.now());
+        return csvFilename(SECTION, 'simulator_history', { from: today, to: addDays(today, 1) });
+      },
+      columns: CSV_HISTORY,
+      getRows: () =>
+        (ref?.simulators ?? []).flatMap((simulator) =>
+          (history?.[simulator.id]?.sessions ?? []).map((item) => ({
+            number: simulator.number,
+            name: simulator.name,
+            session_start: item.startMs,
+            session: item.name,
+            kind: KIND_LABEL[item.kind],
+            rooms: item.rooms.join(' / '),
+            booked_by: item.bookedBy,
+            checked_in: item.checkedIn,
+          }))
+        ),
+    };
     return [
       {
         label: 'Simulators: booked vs used',
@@ -468,8 +599,9 @@ export default function SimulatorsPage() {
             classes: row.classes,
           })),
       },
+      historyExport,
     ];
-  }, [data, period]);
+  }, [data, period, history, ref]);
 
   const span = spanText(period);
   const split = printing ? SPLIT.print : SPLIT.screen;
@@ -510,6 +642,7 @@ export default function SimulatorsPage() {
 
       {/* Live and independent of the period, so it sits above the filter row that scopes the rest. */}
       {!failed && <RightNowCard live={live} />}
+      {!failed && <WhereCard simulators={ref?.simulators ?? []} history={history} />}
 
       <FilterBar exportTables={exportTables} />
 

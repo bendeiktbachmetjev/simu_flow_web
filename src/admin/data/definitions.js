@@ -133,6 +133,11 @@ export const DEFINITIONS = {
   feedbackComments: {
     short: 'Comments as written, newest session first. They carry no name; in a small session they may still be recognisable.',
   },
+  lastBookedIn: {
+    short:
+      'Where the simulators are = the room(s) of each simulator’s latest class or event that has started. It does not follow the period filter: it always looks at everything recorded up to now.',
+    long: 'It comes from the calendar, not from a tag on the device. A session that booked two rooms shows both, because the system does not know in which of them the simulator stood. "now" = that session is still running. A simulator’s history lists all its started classes and events, newest first, with how many people checked in. "Last used" in the table below counts only sessions people checked in to, in the selected period.',
+  },
   personHours: {
     short:
       'Time each person spent on a simulator: every person checked in to a class or event gets its booked length (at most 8 h) on each of its simulators.',

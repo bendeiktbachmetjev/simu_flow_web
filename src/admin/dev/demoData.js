@@ -1419,16 +1419,37 @@ export function makeDemoReferenceRows() {
       })),
       { id: uid(KIND.foreign, 0, 1), code_id: uid(KIND.foreign, 0, 2), university: 'Test University' },
     ],
-    simulators: world.simulators.map((sim) => ({
-      id: sim.id,
-      number: sim.number,
-      name: sim.name,
-      free_access: sim.freeAccess,
-      university: UNIVERSITY,
-    })),
+    simulators: [
+      ...world.simulators.map((sim) => ({
+        id: sim.id,
+        number: sim.number,
+        name: sim.name,
+        free_access: sim.freeAccess,
+        university: UNIVERSITY,
+      })),
+      // Delivered but not booked yet: a simulator with no history (and no "last booked in").
+      { id: uid(KIND.simulator, 0, 50), number: 'X5', name: 'Dental haptic trainer', free_access: false, university: UNIVERSITY },
+      // Booked only by the short refresher that is running right now (the "now" badge).
+      { id: uid(KIND.simulator, 0, 51), number: 'X6', name: 'Portable ultrasound', free_access: false, university: UNIVERSITY },
+    ],
     rooms: world.rooms.map((room) => ({ id: room.id, name: room.name, university: UNIVERSITY })),
   };
 }
+
+// A short event that is always running at "now": it started 40 minutes ago and ends in 80, in
+// one room, with the portable ultrasound (X6) that nothing else books.
+const runningRefresher = (nowMs) => {
+  const startMs = Math.floor((nowMs - 40 * MIN) / MIN) * MIN;
+  return {
+    id: uid(KIND.event, 1, 0),
+    event_name: 'Point-of-care ultrasound refresher',
+    allowed_simulators: ['X6'],
+    rooms: ['A2-03'],
+    teacher_ids: [],
+    starts_at: iso(startMs),
+    ends_at: iso(startMs + 2 * HOUR),
+  };
+};
 
 /**
  * Full history (queries H1–H8): about 16 months up to `nowMs`, plus classes and events of the
@@ -1494,7 +1515,8 @@ export function makeDemoRaw(nowMs) {
         teacher_ids: event.teacherIndexes.map((i) => world.teachers[i].id),
         starts_at: iso(event.startMs),
         ends_at: iso(event.endMs),
-      })),
+      }))
+      .concat(runningRefresher(nowMs)),
     guests: makeGuestRows(events, startDay, todayNum, nowMs),
     attendance,
     feedbackRatings: feedback.ratings,
@@ -1535,6 +1557,8 @@ export function makeDemoLive(nowMs) {
   today.events.forEach((event) => {
     addBusy('event', event.id, event.name, event.startMs, event.endMs, event.sims, event.rooms);
   });
+  const refresher = runningRefresher(nowMs);
+  addBusy('event', refresher.id, refresher.event_name, Date.parse(refresher.starts_at), Date.parse(refresher.ends_at), refresher.allowed_simulators, refresher.rooms);
   busyNow.sort(
     (a, b) =>
       a.resource_type.localeCompare(b.resource_type) ||

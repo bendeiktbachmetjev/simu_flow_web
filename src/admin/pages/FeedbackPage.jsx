@@ -2,8 +2,8 @@
 // Every number comes from useFeedback() (metrics/feedbackDetails.js); this file only lays them out.
 // Comments are plain text typed by people: they are rendered as text (never as markup) and keep
 // their line breaks.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, ListChecks, MessageSquareText, Star, TrendingUp } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ListChecks, MessageSquareText, Star, TrendingUp } from 'lucide-react';
 import {
   BusyRegion,
   Card,
@@ -11,6 +11,7 @@ import {
   ChartCard,
   DataNotes,
   DataTable,
+  DetailsPanel,
   EmptyState,
   ErrorBanner,
   FilterBar,
@@ -19,25 +20,18 @@ import {
   PageHeader,
   PrintAppendix,
   PrintHeader,
+  RowToggle,
 } from '../ui';
 import TimeColumns from '../charts/TimeColumns.jsx';
 import { useAnalytics, useFeedback, usePeriod } from '../context/AnalyticsContext.jsx';
 import { DEFINITIONS } from '../data/definitions.js';
 import { csvFilename } from '../export/csv.js';
 import { fmt } from '../format.js';
+import { KIND_LABEL, sessionLine } from '../ui/sessionText.js';
 
 const SECTION = 'feedback';
-const KIND_LABEL = { class: 'Class', event: 'Event' };
-const RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40';
 const QUIET = 'text-xs font-medium text-[#414141]/70';
 const COMMENT_BOX = 'text-sm font-medium text-[#414141] whitespace-pre-wrap break-words';
-
-// "Sepsis course · Event · 24 Nov 2026, 09:00". The type is left out when the name already says
-// it ("Year 3 class · 26 Nov 2026, 10:00", "Class · …"): several lessons of a year share a day,
-// so the start time is always shown.
-const saysKind = (name, kind) => name === KIND_LABEL[kind] || (kind === 'class' && /\bclass$/i.test(name));
-const sessionLine = (name, kind, startMs) =>
-  [name, saysKind(name, kind) ? null : KIND_LABEL[kind], fmt.dateTime(startMs)].filter(Boolean).join(' · ');
 
 const plural = (n, one, many) => `${fmt.int(n)} ${n === 1 ? one : many}`;
 const stars = (value) => (value === null || value === undefined ? fmt.empty : `${fmt.decimal(value)} / 5`);
@@ -118,14 +112,8 @@ function QuestionList({ questions }) {
 }
 
 function SessionDetails({ session }) {
-  const boxRef = useRef(null);
-  // The table scrolls on its own, so the details may open out of sight: bring them into view.
-  useEffect(() => {
-    boxRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-  }, [session.key]);
   return (
-    <div ref={boxRef} className="mt-4 rounded-[16px] border border-[#DCDCDC]/60 p-4" aria-live="polite">
-      <p className="text-sm font-bold text-[#414141]">{sessionLine(session.name, session.kind, session.startMs)}</p>
+    <DetailsPanel title={sessionLine(session.name, session.kind, session.startMs)} focusKey={session.key}>
       <p className={`mt-1 ${QUIET}`}>
         {plural(session.responses, 'response', 'responses')} of {plural(session.peopleAsked, 'person', 'people')} asked ·
         average {stars(session.avgRating)}
@@ -151,7 +139,7 @@ function SessionDetails({ session }) {
           </ul>
         </div>
       )}
-    </div>
+    </DetailsPanel>
   );
 }
 
@@ -166,19 +154,9 @@ function SessionsCard({ sessions, period }) {
         header: 'Session',
         type: 'text',
         render: (row) => (
-          <button
-            type="button"
-            onClick={() => setOpenKey((key) => (key === row.key ? null : row.key))}
-            aria-expanded={row.key === openKey}
-            className={`inline-flex items-start gap-1 text-left font-semibold text-[#78003F] hover:text-[#E64164] rounded-[4px] ${RING}`}
-          >
-            {row.key === openKey ? (
-              <ChevronDown className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-            )}
-            <span className="min-w-[120px]">{row.name}</span>
-          </button>
+          <RowToggle open={row.key === openKey} onToggle={() => setOpenKey((key) => (key === row.key ? null : row.key))}>
+            {row.name}
+          </RowToggle>
         ),
       },
       { key: 'kindLabel', header: 'Type', type: 'text' },

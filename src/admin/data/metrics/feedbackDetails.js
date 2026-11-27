@@ -14,37 +14,18 @@
 //     when it has answers in the period;
 //   - comments: newest session first; inside a session the order the database gave (shuffled).
 // Pure: "now" is the dataset's.
-import { CLASS_LABEL, UNTITLED_EVENT, classLabel } from '../clean/bookings.js';
 import { bookingKey } from '../clean/attendance.js';
 import { inPeriod, pct, round1 } from './shared.js';
+import { makeSessionNamer } from './sessionNames.js';
 import { monthKeyOf } from '../period.js';
 
 const ASKED_ROLES = new Set(['student', 'resident', 'guest']);
-const FALLBACK_NAME = { class: CLASS_LABEL, event: 'Event' };
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const average = (sum, answers) => (answers > 0 ? round1(sum / answers) : null);
 
 const EMPTY = { available: false, totals: null, questions: [], sessions: [], comments: [], series: [] };
 
-// Name of a session (never a teacher's name): the live booking's own name (an event's name, a
-// lesson's title); else the title stored on its check-ins; else the title stored with its
-// feedback; else, for a lesson that still exists with a known year, "Year 3 class" (the live
-// strip's label); else "Class" / "Event".
-const makeNamer = (ds) => {
-  const live = new Map();
-  const yearLabel = new Map();
-  (ds?.events || []).forEach((event) => {
-    if (event.title && event.title !== UNTITLED_EVENT) live.set(bookingKey('event', event.id), event.title);
-  });
-  (ds?.classes || []).forEach((item) => {
-    const key = bookingKey('class', item.id);
-    if (item.title) live.set(key, item.title);
-    yearLabel.set(key, classLabel(item.course));
-  });
-  return ({ key, kind, storedTitle, detailsTitle }) =>
-    live.get(key) || storedTitle || detailsTitle || yearLabel.get(key) || FALLBACK_NAME[kind] || 'Session';
-};
 
 // Months the period touches, in order: 'YYYY-MM'.
 const monthsOf = (period) => {
@@ -69,7 +50,7 @@ export const computeFeedbackDetails = (ds, ref, period) => {
   const details = ds?.feedbackDetails;
   if (!details?.available) return EMPTY;
   const nowMs = ds.nowMs;
-  const nameOf = makeNamer(ds);
+  const nameOf = makeSessionNamer(ds);
 
   // --- sessions of the period from the check-ins -----------------------------------------------
   const sessions = new Map();

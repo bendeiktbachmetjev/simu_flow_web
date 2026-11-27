@@ -105,6 +105,8 @@ export const buildEvents = (events) => {
       segments: msToSegments(startMs, endMs),
       simNumbers: textList(row.allowed_simulators),
       roomNames: textList(row.rooms),
+      // The event's leaders (event_codes.teacher_ids), named through the Reference where needed.
+      teacherIds: textList(row.teacher_ids),
       status: null,
       evidence: { ...emptyEvidence(), guests: false },
       usedSimNumbers: [],

@@ -23,6 +23,8 @@ export { default as Heatmap } from './Heatmap.jsx';
 export { default as DataTable } from './DataTable.jsx';
 export { default as Legend } from './Legend.jsx';
 export { default as ChartCard } from './ChartCard.jsx';
+export { default as RowToggle } from './RowToggle.jsx';
+export { default as DetailsPanel } from './DetailsPanel.jsx';
 
 // States
 export { default as EmptyState } from './EmptyState.jsx';
