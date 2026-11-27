@@ -7,6 +7,7 @@ import Landing from './components/Landing';
 import PrivacyNotice from './components/PrivacyNotice';
 import TermsOfUse from './components/TermsOfUse';
 import ResetPassword from './components/ResetPassword';
+import ConfirmEmail from './components/ConfirmEmail';
 
 export default function App() {
   return (
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="/guest/register" element={<GuestRegister />} />
         <Route path="/forgot-password" element={<Login initialView="forgot" />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/confirm-email" element={<ConfirmEmail />} />
         <Route path="*" element={<Landing />} />
       </Routes>
     </BrowserRouter>

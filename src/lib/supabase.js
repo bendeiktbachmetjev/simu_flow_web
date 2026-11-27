@@ -28,6 +28,23 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 })
 
+/**
+ * A client that never stores a session and never reads one from the URL.
+ * For one-off calls made for somebody who is not signing in to the website
+ * (confirming an e-mail address from the app's sign-up mail). Using the main
+ * client there would replace the session of an admin signed in in the same browser.
+ */
+export function createEphemeralClient() {
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'sb-simuflow-email-confirm',
+    },
+  })
+}
+
 /** Base URL for OAuth redirects (custom domain vs Railway preview). */
 export function getPublicAppUrl() {
   const configured = import.meta.env.VITE_PUBLIC_APP_URL

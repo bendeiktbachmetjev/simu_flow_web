@@ -1,0 +1,31 @@
+# E-mail templates
+
+## confirm-signup.html
+
+The message body of Supabase's "Confirm signup" mail (sent when a student signs up in the app).
+Bilingual: Lithuanian first, English second.
+
+- **Where to paste:** Supabase dashboard → Authentication → Emails → Templates → "Confirm signup" → Message body (paste the whole file).
+- **Subject** (separate field): `Patvirtinkite el. paštą – SimuFlow | Confirm your e-mail`
+- **Supabase variables used:**
+  - `{{ .SiteURL }}` – filled with the project's Site URL (`https://www.simuflow.net`).
+  - `{{ .TokenHash }}` – the confirmation token. Both buttons link to
+    `{{ .SiteURL }}/confirm-email?token_hash={{ .TokenHash }}&type=email`.
+- **Before switching the template on**, these must already be live on www.simuflow.net:
+  - the page `/confirm-email` (it confirms the address only when the person presses its button, so mail scanners that open links cannot use the link up);
+  - the image `/email/icon.png` (192×192, white background).
+- **Brevo rewrites every link** in the mail for click counting (this cannot be switched off). So never show a raw URL or a domain name as visible link text – a visible address that differs from the real target looks like phishing to mail filters. All links use plain words.
+- **Supabase strips HTML comments** (it renders the body with Go `html/template`), so Outlook conditional comments (`<!--[if mso]>`, VML buttons) cannot be used – they never reach the recipient.
+- **Buttons are table cells** with `bgcolor` and `mso-padding-alt`, so they stay real buttons in desktop Outlook without any conditional comment.
+
+## Local preview
+
+From the repository root, with the dev server running (`npx vite --port 5193 --strictPort`):
+
+```sh
+# strip comments the way Supabase does, then fill the two variables
+perl -0pe 's/<!--.*?-->//gs; s/\{\{ \.SiteURL \}\}/http:\/\/localhost:5193/g; s/\{\{ \.TokenHash \}\}/preview-token-0000000000/g' \
+    email-templates/confirm-signup.html > public/mail-preview.html
+# open http://localhost:5193/mail-preview.html at 375 px and ~1200 px width
+rm public/mail-preview.html   # do not commit the preview copy
+```
