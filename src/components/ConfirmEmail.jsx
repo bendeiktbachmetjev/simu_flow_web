@@ -122,7 +122,7 @@ export default function ConfirmEmail() {
       <main className="max-w-md w-full">
         <div className="bg-[#FFFFFF] rounded-[24px] shadow-[0_8px_20px_rgba(65,65,65,0.08)] border border-[#DCDCDC]/60 px-6 py-8 sm:p-8">
           <div className="w-16 h-16 bg-[#FFFFFF] rounded-[16px] mx-auto flex items-center justify-center mb-6 shadow-[0_8px_20px_rgba(65,65,65,0.08)] border border-[#DCDCDC]/60 overflow-hidden">
-            <img src="/email/icon.png" alt="SimuFlow" width="64" height="64" className="w-full h-full object-cover" />
+            <img src="/email/icon.png?v=1" alt="SimuFlow" width="64" height="64" className="w-full h-full object-cover" />
           </div>
 
           <div aria-live="polite" className="text-center">

@@ -13,7 +13,10 @@ Bilingual: Lithuanian first, English second.
     `{{ .SiteURL }}/confirm-email?token_hash={{ .TokenHash }}&type=email`.
 - **Before switching the template on**, these must already be live on www.simuflow.net:
   - the page `/confirm-email` (it confirms the address only when the person presses its button, so mail scanners that open links cannot use the link up);
-  - the image `/email/icon.png` (192×192, white background).
+  - the image `/email/icon.png` (192×192, white background). The mail and the page
+    ask for it as `/email/icon.png?v=1`: Cloudflare keeps copies of `.png` addresses
+    for hours (it even kept the site's fallback page that was served there before the
+    file existed). Raise the number whenever the picture changes.
 - **Brevo rewrites every link** in the mail for click counting (this cannot be switched off). So never show a raw URL or a domain name as visible link text – a visible address that differs from the real target looks like phishing to mail filters. All links use plain words.
 - **Supabase strips HTML comments** (it renders the body with Go `html/template`), so Outlook conditional comments (`<!--[if mso]>`, VML buttons) cannot be used – they never reach the recipient.
 - **Buttons are table cells** with `bgcolor` and `mso-padding-alt`, so they stay real buttons in desktop Outlook without any conditional comment.
