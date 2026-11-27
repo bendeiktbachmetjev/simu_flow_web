@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <!--
   Supabase -> Authentication -> Emails -> Templates -> "Confirm signup" -> Message body.
-  Subject (separate field): Patvirtinkite el. paštą – SimuFlow | Confirm your e-mail
+  The subject line (a separate field in Supabase) is in README.md next to this file.
+  This file is pure ASCII on purpose: every Lithuanian letter and every dash is written
+  as a numeric character reference, so no copy-and-paste step can damage them.
 -->
 <html lang="lt" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -12,7 +14,7 @@
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
-<title>Patvirtinkite el. paštą – SimuFlow</title>
+<title>Patvirtinkite el. pa&#353;t&#261; &#8211; SimuFlow</title>
 <style>
   :root { color-scheme: light; supported-color-schemes: light; }
   @media only screen and (max-width: 620px) {
@@ -27,7 +29,7 @@
 <body style="margin:0; padding:0; width:100%; background-color:#F6F3F4; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%;" bgcolor="#F6F3F4">
 
 <!-- Preheader (hidden preview text) -->
-<div style="display:none; font-size:1px; line-height:1px; max-height:0; max-width:0; opacity:0; overflow:hidden; mso-hide:all; color:#F6F3F4;">Liko vienas žingsnis – patvirtinkite savo el. pašto adresą. One step left – confirm your e-mail address.&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;</div>
+<div style="display:none; font-size:1px; line-height:1px; max-height:0; max-width:0; opacity:0; overflow:hidden; mso-hide:all; color:#F6F3F4;">Liko vienas &#382;ingsnis &#8211; patvirtinkite savo el. pa&#353;to adres&#261;. One step left &#8211; confirm your e-mail address.&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;</div>
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F6F3F4" style="background-color:#F6F3F4; border-collapse:collapse;">
   <tr>
@@ -64,8 +66,8 @@
               <!-- Lithuanian -->
               <tr>
                 <td class="sf-pad" bgcolor="#FFFFFF" style="padding:40px 48px 0 48px; background-color:#FFFFFF;">
-                  <h1 lang="lt" class="sf-h1" style="margin:0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:24px; line-height:31px; font-weight:700; color:#2B2B2B;">Patvirtinkite el. pašto adresą</h1>
-                  <p lang="lt" style="margin:16px 0 0 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:16px; line-height:25px; color:#414141;">Sveiki! Liko vienas žingsnis – patvirtinkite, kad šis el. pašto adresas yra jūsų. Tada galėsite prisijungti prie SimuFlow programėlės.</p>
+                  <h1 lang="lt" class="sf-h1" style="margin:0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:24px; line-height:31px; font-weight:700; color:#2B2B2B;">Patvirtinkite el. pa&#353;to adres&#261;</h1>
+                  <p lang="lt" style="margin:16px 0 0 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:16px; line-height:25px; color:#414141;">Sveiki! Liko vienas &#382;ingsnis &#8211; patvirtinkite, kad &#353;is el. pa&#353;to adresas yra j&#363;s&#371;. Tada gal&#279;site prisijungti prie SimuFlow program&#279;l&#279;s.</p>
                 </td>
               </tr>
 
@@ -75,7 +77,7 @@
                   <table role="presentation" class="sf-btn-table" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
                     <tr>
                       <td align="center" bgcolor="#78003F" style="background-color:#78003F; background-image:linear-gradient(135deg, #78003F 0%, #E64164 100%); border-radius:999px; mso-padding-alt:16px 36px;">
-                        <a lang="lt" href="{{ .SiteURL }}/confirm-email?token_hash={{ .TokenHash }}&type=email" target="_blank" style="display:inline-block; padding:16px 36px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:16px; line-height:20px; font-weight:700; color:#FFFFFF; text-align:center; text-decoration:none; border-radius:999px;">Patvirtinti el. paštą</a>
+                        <a lang="lt" href="{{ .SiteURL }}/confirm-email?token_hash={{ .TokenHash }}&type=email" target="_blank" style="display:inline-block; padding:16px 36px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:16px; line-height:20px; font-weight:700; color:#FFFFFF; text-align:center; text-decoration:none; border-radius:999px;">Patvirtinti el. pa&#353;t&#261;</a>
                       </td>
                     </tr>
                   </table>
@@ -84,7 +86,7 @@
 
               <tr>
                 <td class="sf-pad" bgcolor="#FFFFFF" style="padding:20px 48px 0 48px; background-color:#FFFFFF;">
-                  <p lang="lt" style="margin:0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:14px; line-height:21px; color:#6B6B6B;">Jei nuoroda nebegalios, programėlėje užsiregistruokite dar kartą tuo pačiu el. paštu – atsiųsime naują.</p>
+                  <p lang="lt" style="margin:0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:14px; line-height:21px; color:#6B6B6B;">Jei nuoroda nebegalios, program&#279;l&#279;je u&#382;siregistruokite dar kart&#261; tuo pa&#269;iu el. pa&#353;tu &#8211; atsi&#371;sime nauj&#261;.</p>
                 </td>
               </tr>
 
@@ -101,7 +103,7 @@
               <tr>
                 <td class="sf-pad" bgcolor="#FFFFFF" style="padding:28px 48px 0 48px; background-color:#FFFFFF;">
                   <h2 lang="en" style="margin:0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:19px; line-height:25px; font-weight:700; color:#414141;">Confirm your e-mail address</h2>
-                  <p lang="en" style="margin:12px 0 0 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:16px; line-height:25px; color:#414141;">Hello! One step left – confirm that this e-mail address is yours. Then you can sign in to the SimuFlow app.</p>
+                  <p lang="en" style="margin:12px 0 0 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:16px; line-height:25px; color:#414141;">Hello! One step left &#8211; confirm that this e-mail address is yours. Then you can sign in to the SimuFlow app.</p>
                 </td>
               </tr>
 
@@ -131,9 +133,9 @@
         <!-- Footer -->
         <tr>
           <td class="sf-pad" align="center" bgcolor="#F6F3F4" style="padding:28px 32px 0 32px; background-color:#F6F3F4;">
-            <p lang="lt" style="margin:0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:12px; line-height:18px; color:#6E6468;">Šį laišką gavote, nes šiuo el. pašto adresu užsiregistruota SimuFlow programėlėje. Jei registravotės ne jūs, nieko daryti nereikia.</p>
+            <p lang="lt" style="margin:0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:12px; line-height:18px; color:#6E6468;">&#352;&#303; lai&#353;k&#261; gavote, nes &#353;iuo el. pa&#353;to adresu u&#382;siregistruota SimuFlow program&#279;l&#279;je. Jei registravot&#279;s ne j&#363;s, nieko daryti nereikia.</p>
             <p lang="en" style="margin:8px 0 0 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:12px; line-height:18px; color:#6E6468;">You received this e-mail because this address was used to sign up for the SimuFlow app. If it was not you, no action is needed.</p>
-            <p style="margin:14px 0 0 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:12px; line-height:18px; color:#6E6468;"><a href="{{ .SiteURL }}/privacy" target="_blank" style="color:#78003F; font-weight:600; text-decoration:underline;">Privatumo pranešimas · Privacy notice</a></p>
+            <p style="margin:14px 0 0 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:12px; line-height:18px; color:#6E6468;"><a href="{{ .SiteURL }}/privacy" target="_blank" style="color:#78003F; font-weight:600; text-decoration:underline;">Privatumo prane&#353;imas &#183; Privacy notice</a></p>
           </td>
         </tr>
 

@@ -20,6 +20,7 @@ Bilingual: Lithuanian first, English second.
 - **Brevo rewrites every link** in the mail for click counting (this cannot be switched off). So never show a raw URL or a domain name as visible link text – a visible address that differs from the real target looks like phishing to mail filters. All links use plain words.
 - **Supabase strips HTML comments** (it renders the body with Go `html/template`), so Outlook conditional comments (`<!--[if mso]>`, VML buttons) cannot be used – they never reach the recipient.
 - **Buttons are table cells** with `bgcolor` and `mso-padding-alt`, so they stay real buttons in desktop Outlook without any conditional comment.
+- **The file is pure ASCII on purpose.** Every Lithuanian letter and every dash is written as a numeric character reference (`š` is `&#353;`, `ą` is `&#261;`, `–` is `&#8211;` …). On 2026-11-27 the file was copied to the clipboard with `pbcopy` from a shell that had no UTF-8 locale; `pbcopy` then read the UTF-8 bytes as Mac Roman and the mail went out with `pa≈°to` instead of `pašto`. Keep new text ASCII the same way, and when copying from a terminal use `LC_ALL=en_US.UTF-8 pbcopy < email-templates/confirm-signup.html`. The **subject** is not HTML: it must be pasted as real letters.
 
 ## Local preview
 
