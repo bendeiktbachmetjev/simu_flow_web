@@ -20,8 +20,9 @@ const DENSE_COLUMNS = 16;
 //   footer      (row) => string | string[] for the tooltip
 //   height      px; inside a ChartCard it follows the card's plot box
 //   ariaLabel   defaults to the ChartCard title
+//   max         optional fixed top of the axis (5 for ratings); without it the axis follows the data
 // A partial bucket is drawn lighter, a future bucket stays an empty slot.
-export default function TimeColumns({ rows = [], unit, valueFormat = 'int', footer, height, ariaLabel }) {
+export default function TimeColumns({ rows = [], unit, valueFormat = 'int', footer, height, ariaLabel, max }) {
   const frame = useContext(ChartFrameContext);
   const { printing } = usePrintMode();
   const reduced = useReducedMotion();
@@ -42,7 +43,10 @@ export default function TimeColumns({ rows = [], unit, valueFormat = 'int', foot
     }));
   }, [rows]);
 
-  const scale = useMemo(() => chart.yScale(Math.max(0, ...data.map((d) => d.value ?? 0))), [data]);
+  const scale = useMemo(
+    () => (Number.isFinite(max) && max > 0 ? chart.fixedScale(max) : chart.yScale(Math.max(0, ...data.map((d) => d.value ?? 0)))),
+    [data, max]
+  );
 
   // Direct labels stay sparing: the tallest column and the latest one that has a value.
   const labelled = useMemo(() => {

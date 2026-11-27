@@ -576,6 +576,9 @@ function FeedbackCard({ feedback, firstLoad }) {
           {count(responses, 'response', 'responses')} about {count(feedback.bookingsRated, 'session', 'sessions')}
         </p>
       )}
+      <div className="mt-3">
+        <MoreLink to="/admin/feedback">Open Feedback</MoreLink>
+      </div>
     </Card>
   );
 }

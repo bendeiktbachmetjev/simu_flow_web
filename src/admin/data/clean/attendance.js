@@ -116,6 +116,9 @@ export const cleanAttendance = (rows, { roleByUserId = null, roomByName = null }
       id: row.id,
       userId: row.user_id,
       role,
+      // The role stored at check-in (the database asks students, residents and guests for
+      // feedback by it); `role` above is the one the statistics count with.
+      personRole: ROLE_ORDER.includes(row.person_role) ? row.person_role : null,
       kind: row.source_kind,
       sourceId: row.source_id,
       key: bookingKey(row.source_kind, row.source_id),

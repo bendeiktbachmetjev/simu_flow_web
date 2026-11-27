@@ -23,6 +23,7 @@ import { buildBookingSegs, buildClasses, buildEvents } from './clean/bookings.js
 import { applyAttendance, inferClassStatus, inferEventStatus } from './clean/classStatus.js';
 import { attendanceVisits, buildSimUse, cleanAttendance } from './clean/attendance.js';
 import { buildFeedback } from './clean/feedback.js';
+import { buildFeedbackDetails } from './clean/feedbackDetails.js';
 
 let lastDatasetId = 0;
 
@@ -158,6 +159,11 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
   const { simUse, unknownSimRefs } = buildSimUse(byBooking, ref);
   // null = the feedback_ratings call failed: feedback is "no data", the rest loads as usual.
   const feedback = buildFeedback(Array.isArray(rawInput?.feedbackRatings) ? raw.feedbackRatings : null);
+  // The Feedback section (feedback_details): not an object = the call failed; sessions dated
+  // before the counted window are dropped like every other row.
+  const feedbackDetails = buildFeedbackDetails(rawInput?.feedbackDetails, {
+    isCounted: (dayKey) => isCountedDay(dayKey, statsStart),
+  });
 
   // First / last recorded activity. Classes count once they have started — a class planned
   // for next month is not activity yet.
@@ -201,6 +207,7 @@ export const buildDataset = (rawInput, ref, nowMs, options = {}) => {
     simUse,
     attendance,
     feedback,
+    feedbackDetails,
     classes,
     events,
     bookingSegs,

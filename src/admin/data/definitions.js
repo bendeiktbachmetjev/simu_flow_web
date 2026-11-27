@@ -110,6 +110,29 @@ export const DEFINITIONS = {
   simulatorHoursOverTime: {
     short: 'Hours of attended bookings per simulator (older records: NFC session time), not person-hours.',
   },
+  // --- Feedback -------------------------------------------------------------------------------------
+  feedbackSource: {
+    short:
+      'After a class or event ends, the students, residents and guests who checked in are asked to rate it with 1–5 stars and may leave a comment. Answers are anonymous: no name is stored with them.',
+    long: 'In a small session the answers may still be recognisable, so read them with care. A session’s feedback belongs to the period in which the session started. People can answer from the end of a session until 14 days after it, so recent sessions keep growing.',
+  },
+  feedbackRate: {
+    short:
+      'Responses ÷ people asked. People asked = students, residents and guests who checked in to a session that has ended (teachers and admins are not asked).',
+    long: 'Each person answers a session once. Recent sessions are still open for answers (14 days), so their rate can still go up.',
+  },
+  feedbackAverage: {
+    short: 'All stars of the period ÷ the number of answers, so a session with more answers weighs more.',
+  },
+  feedbackByQuestion: {
+    short: 'Average stars per question in this period. "—" = nobody answered it yet. Questions no longer asked show only when they have answers.',
+  },
+  feedbackSessions: {
+    short: 'Ended sessions in this period that someone could be asked about, and every session with feedback. Open a row for its questions and comments.',
+  },
+  feedbackComments: {
+    short: 'Comments as written, newest session first. They carry no name; in a small session they may still be recognisable.',
+  },
   personHours: {
     short:
       'Time each person spent on a simulator: every person checked in to a class or event gets its booked length (at most 8 h) on each of its simulators.',

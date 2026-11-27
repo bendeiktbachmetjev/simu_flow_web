@@ -40,6 +40,7 @@ const KIND = {
   guestReg: 13,
   foreign: 14,
   attendance: 15,
+  question: 17,
   admin: 18,
 };
 
@@ -47,7 +48,6 @@ const KIND = {
 // the NFC history. The last weeks therefore hold both, like the real change-over: people with
 // an old app still tap the entrance, and those taps are not counted twice.
 const CHECKIN_DAYS = 21;
-const FEEDBACK_QUESTIONS = 6;
 
 // ---------------------------------------------------------------------------
 // Seeded randomness
@@ -1210,44 +1210,124 @@ const checkInRowsOfDay = (world, dayNum, plans, events, nowMs) => {
   return rows;
 };
 
-// Anonymous feedback for bookings that ended at least 30 min ago, as the database hands it out
-// (feedback_ratings): one sum per booking, never single responses. Some students, residents and
-// guests answer every question; each booking has its own general level.
-const feedbackRatingsOf = (attendance, nowMs) => {
+// Anonymous feedback for bookings that ended at least 30 min ago, generated once as single
+// responses and then handed out the two ways the database does: feedback_ratings (one sum per
+// booking) and feedback_details (sums per booking and question, comments shuffled) — so the
+// Overview card and the Feedback section show the same totals. Some students, residents and
+// guests answer every question; each booking has its own general level. Sessions that started
+// more than two weeks ago were asked an older sixth question (now retired), and one session's
+// check-ins are gone (its responses stay).
+const FEEDBACK_QUESTION_TEXTS = [
+  ['Kaip bendrai vertinate šį užsiėmimą?', 'How would you rate this session overall?'],
+  ['Ar dėstytojas aiškiai paaiškino ir padėjo?', 'Did the teacher explain clearly and help when needed?'],
+  ['Kaip vertinate simuliatorius ir įrangą?', 'How would you rate the simulators and equipment?'],
+  ['Ar pakako laiko praktikai?', 'Was there enough time for hands-on practice?'],
+  ['Kiek užsiėmimas buvo naudingas jūsų praktikai?', 'How useful was the session for your practice?'],
+  ['Kaip vertinate organizavimą (laikas, patalpa, informacija)?', 'How would you rate the organisation (timing, room, information)?'],
+];
+const RETIRED_QUESTION_TEXT = ['Ar rekomenduotumėte šį užsiėmimą kolegoms?', 'Would you recommend this session to colleagues?'];
+const DEMO_COMMENTS = [
+  'Very useful, thank you!',
+  'Labai naudinga, ačiū dėstytojui.',
+  'More time on the simulator would help — we waited a lot for our turn.',
+  'Puikus užsiėmimas.\nNorėtųsi daugiau praktikos su ultragarsu.\nAčiū!',
+  '=Great session overall',
+  'The room was too warm and the projector did not work at the start, so we lost about fifteen minutes. ' +
+    'After that the session was very good: the scenarios were realistic, the teacher explained every step ' +
+    'and gave each of us time on the manikin. I would like a short written summary of the algorithm after ' +
+    'the session, and maybe a second session on the same topic later in the semester.',
+  'Trūko laiko klausimams pabaigoje.',
+  'Clear explanations, good pace.',
+];
+const RETIRED_AFTER_DAYS = 14;
+// Some questions are rated a little lower or higher than the session overall (by question id order).
+const QUESTION_TILT = [0.1, 0.2, -0.4, -0.6, 0.15, -0.2];
+
+const feedbackOf = (attendance, nowMs) => {
+  const world = getWorld();
+  const questionIds = FEEDBACK_QUESTION_TEXTS.map((_, q) => uid(KIND.question, 0, q));
+  const retiredId = uid(KIND.question, 0, 99);
   const byBooking = new Map();
   attendance.forEach((row) => {
     const key = `${row.source_kind}:${row.source_id}`;
     if (!byBooking.has(key)) byBooking.set(key, []);
     byBooking.get(key).push(row);
   });
+  // A session that was deleted together with its check-ins: only its responses are left.
+  const goneStart = wallToUtcMs(dayNumOf(nowMs) - 9, 600);
+  const goneRows = [0, 1, 2].map((i) => ({
+    source_kind: 'class',
+    source_id: uid(KIND.schedule, 9999, 0),
+    title: 'Cardiac arrest drill',
+    person_role: 'student',
+    starts_at: iso(goneStart),
+    ends_at: iso(goneStart + 90 * MIN),
+    user_id: world.students[i].id,
+  }));
+  const bookings = [...byBooking.values(), goneRows];
+
   const ratings = [];
-  byBooking.forEach((rows) => {
+  const detailBookings = [];
+  const detailRatings = [];
+  const comments = [];
+  let commentSeq = 0;
+  bookings.forEach((rows) => {
     const first = rows[0];
+    const startMs = Date.parse(first.starts_at);
     if (Date.parse(first.ends_at) + 30 * MIN > nowMs) return;
-    const rng = makeRng(hash32(17, Date.parse(first.starts_at) / MIN, rows.length));
+    const rng = makeRng(hash32(17, startMs / MIN, rows.length));
     const level = 3.4 + rng.next() * 1.5;
+    const asked = rows === goneRows ? questionIds.slice(0, 5).concat(retiredId)
+      : nowMs - startMs > RETIRED_AFTER_DAYS * DAY ? questionIds.slice(0, 5).concat(retiredId) : questionIds;
+    const perQuestion = new Map(asked.map((id) => [id, { count: 0, sum: 0 }]));
+    const own = [];
     let responses = 0;
-    let answers = 0;
-    let ratingSum = 0;
     rows.forEach((row) => {
-      if (!['student', 'resident', 'guest'].includes(row.person_role) || !rng.chance(0.4)) return;
+      if (!['student', 'resident', 'guest'].includes(row.person_role)) return;
+      if (rows !== goneRows && !rng.chance(0.4)) return;
       responses += 1;
-      for (let q = 0; q < FEEDBACK_QUESTIONS; q += 1) {
-        answers += 1;
-        ratingSum += clamp(Math.round(level + 0.8 * (rng.next() + rng.next() - 1)), 1, 5);
+      asked.forEach((id, q) => {
+        const tilt = id === retiredId ? 0.3 : QUESTION_TILT[q] ?? 0;
+        const rating = clamp(Math.round(level + tilt + 0.8 * (rng.next() + rng.next() - 1)), 1, 5);
+        const stats = perQuestion.get(id);
+        stats.count += 1;
+        stats.sum += rating;
+      });
+      if (rng.chance(0.35)) {
+        own.push(DEMO_COMMENTS[commentSeq % DEMO_COMMENTS.length]);
+        commentSeq += 1;
       }
     });
     if (responses === 0) return;
-    ratings.push({
+    let answers = 0;
+    let ratingSum = 0;
+    perQuestion.forEach((stats, id) => {
+      answers += stats.count;
+      ratingSum += stats.sum;
+      detailRatings.push({ source_kind: first.source_kind, source_id: first.source_id, question_id: id, count: stats.count, rating_sum: stats.sum });
+    });
+    ratings.push({ source_kind: first.source_kind, source_id: first.source_id, starts_at: first.starts_at, responses, answers, rating_sum: ratingSum });
+    detailBookings.push({
       source_kind: first.source_kind,
       source_id: first.source_id,
+      title: rows.map((row) => row.title).filter(Boolean).sort().pop() ?? null,
       starts_at: first.starts_at,
       responses,
-      answers,
-      rating_sum: ratingSum,
+      comments: own.length,
     });
+    // The database shuffles comments; a seeded shuffle keeps the demo stable.
+    rng.shuffled(own).forEach((comment) => comments.push({ source_kind: first.source_kind, source_id: first.source_id, comment }));
   });
-  return ratings;
+  detailBookings.sort((a, b) => (a.starts_at < b.starts_at ? -1 : a.starts_at > b.starts_at ? 1 : 0));
+
+  const questions = [
+    ...FEEDBACK_QUESTION_TEXTS.map(([lt, en], q) => ({ id: questionIds[q], text_lt: lt, text_en: en, position: q + 1, current: true })),
+    { id: retiredId, text_lt: RETIRED_QUESTION_TEXT[0], text_en: RETIRED_QUESTION_TEXT[1], position: 6, current: false },
+  ];
+  return {
+    ratings,
+    details: { questions, bookings: detailBookings, ratings: detailRatings, comments: makeRng(hash32(18)).shuffled(comments) },
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -1398,6 +1478,7 @@ export function makeDemoRaw(nowMs) {
     }
   }
   attendance.sort((a, b) => (a.starts_at < b.starts_at ? -1 : a.starts_at > b.starts_at ? 1 : a.id < b.id ? -1 : 1));
+  const feedback = feedbackOf(attendance, nowMs);
 
   return {
     centerSessions,
@@ -1416,7 +1497,8 @@ export function makeDemoRaw(nowMs) {
       })),
     guests: makeGuestRows(events, startDay, todayNum, nowMs),
     attendance,
-    feedbackRatings: feedbackRatingsOf(attendance, nowMs),
+    feedbackRatings: feedback.ratings,
+    feedbackDetails: feedback.details,
   };
 }
 

@@ -14,9 +14,9 @@
 // Labels never carry a teacher's name: a class reads "Year 3 class", an event its title.
 import { SIM_MAX_MIN, VISIT_MAX_MIN, ROLE_ORDER } from '../constants.js';
 import { dayKeyOf, toMs } from '../period.js';
-import { COURSE_ORDER } from '../normalize.js';
 import { wallMinuteOf } from './shared.js';
 import { attendanceRole, makeRoomResolver, resolveRooms } from '../clean/attendance.js';
+import { classLabel } from '../clean/bookings.js';
 
 const MIN_MS = 60000;
 
@@ -66,7 +66,7 @@ const todayPlan = (ds, nowMs) => {
     if (item.date !== today) return;
     items.push({
       kind: 'class',
-      label: COURSE_ORDER.includes(item.course) ? `Year ${item.course} class` : 'Class',
+      label: classLabel(item.course),
       startMin: item.startMin,
       endMin: item.endMin,
     });

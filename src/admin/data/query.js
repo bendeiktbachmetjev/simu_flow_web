@@ -181,10 +181,13 @@ export async function fetchInChunks(
 
 /**
  * One call whose failure must not sink the load around it (allOrNothing): never rejects.
- * `build()` returns a query or rpc builder. → { data: [] | rows, error: null | DataError }.
+ * `build()` returns a query or rpc builder. → { data, error: null | DataError }.
+ * expect 'array' (default): data = the rows ([] on failure); 'object': data = the returned object
+ * (a jsonb function), null on failure or when the answer is not an object.
  * An abort is reported as an error too; the surrounding load handles its own abort.
  */
-export async function fetchSoft(build, { signal, table = null } = {}) {
+export async function fetchSoft(build, { signal, table = null, expect = 'array' } = {}) {
+  const failed = expect === 'object' ? null : [];
   try {
     assertNotAborted(signal, table);
     let query = build();
@@ -192,10 +195,17 @@ export async function fetchSoft(build, { signal, table = null } = {}) {
     const response = await query;
     assertNotAborted(signal, table);
     if (response?.error) throw toDataError(response.error, { table, status: response.status });
+    if (expect === 'object') {
+      const value = response?.data;
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        throw new DataError('QUERY', 'Unexpected answer', { table });
+      }
+      return { data: value, error: null };
+    }
     return { data: Array.isArray(response?.data) ? response.data : [], error: null };
   } catch (err) {
     const error = toDataError(err, { table });
     if (error.code !== 'ABORTED') console.error(error);
-    return { data: [], error };
+    return { data: failed, error };
   }
 }

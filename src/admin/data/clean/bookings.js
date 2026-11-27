@@ -4,13 +4,18 @@
 import moment from 'moment';
 import { toMs } from '../period.js';
 import { classToSegment, msToSegments } from '../intervals.js';
-import { normalizeCourse, normalizeGroup } from '../normalize.js';
+import { COURSE_ORDER, normalizeCourse, normalizeGroup } from '../normalize.js';
 import { compareIds } from './visits.js';
 
 const MIN_MS = 60000;
 
 export const UNKNOWN_TEACHER = 'Unknown teacher';
 export const UNTITLED_EVENT = 'Untitled event';
+
+// A lesson named without its teacher: "Year 3 class" when its year is one of years 1–6, else
+// "Class". Shared by the live strip and the Feedback section.
+export const CLASS_LABEL = 'Class';
+export const classLabel = (course) => (COURSE_ORDER.includes(course) ? `Year ${course} class` : CLASS_LABEL);
 export const UNLISTED_ROOMS_LABEL = 'Unlisted rooms';
 
 // Resource keys keep simulator numbers and room names apart ("2" can be both).

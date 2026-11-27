@@ -88,6 +88,14 @@ export const chart = {
     const top = niceMax(max, floor);
     return { domain: [0, top], ticks: niceTicks(top) };
   },
+  // A fixed top (ratings end at 5): ticks 0, step, … , top with a 1/2/5×10^n step, at most ~5 steps.
+  fixedScale: (top) => {
+    const step = niceStep(top / 5);
+    const ticks = [];
+    for (let value = 0; value <= top + 1e-9; value += step) ticks.push(value);
+    if (ticks[ticks.length - 1] < top) ticks.push(top);
+    return { domain: [0, top], ticks };
+  },
 };
 
 // Classes for the element that wraps a <ResponsiveContainer>.

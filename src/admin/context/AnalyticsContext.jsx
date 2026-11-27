@@ -18,6 +18,7 @@ import { computeClasses } from '../data/metrics/classes.js';
 import { computeSimulators } from '../data/metrics/simulators.js';
 import { computeRooms } from '../data/metrics/rooms.js';
 import { computeGuests } from '../data/metrics/guests.js';
+import { computeFeedbackDetails } from '../data/metrics/feedbackDetails.js';
 
 // ---------------------------------------------------------------------------
 // Module-level cache: survives page switches and provider remounts.
@@ -175,6 +176,7 @@ const COMPUTE = {
   simulators: computeSimulators,
   rooms: computeRooms,
   guests: computeGuests,
+  feedback: computeFeedbackDetails,
 };
 
 // Keyed `${dataset.id}|${period.key}|${name}|${JSON(opts)}`; emptied when the dataset changes.
@@ -430,9 +432,10 @@ export function useMetric(name, opts) {
       prev = prevPeriod ? runMetric(name, dataset, ref, prevPeriod, null, stableOpts, optsKey) : null;
     }
 
-    const delta = (pick, kind = 'pct') => {
+    // options.flatBelow: see makeDelta (default 0.5).
+    const delta = (pick, kind = 'pct', options = {}) => {
       if (!data) return null;
-      return makeDelta(pick(data), prev ? pick(prev) : null, { kind, comparable: Boolean(prev) });
+      return makeDelta(pick(data), prev ? pick(prev) : null, { ...options, kind, comparable: Boolean(prev) });
     };
 
     return { data, prev, status, error, isRefetching, isStale, period, prevPeriod, compareLabel, delta };
@@ -446,3 +449,4 @@ export const useClasses = (opts) => useMetric('classes', opts);
 export const useSimulators = (opts) => useMetric('simulators', opts);
 export const useRooms = (opts) => useMetric('rooms', opts);
 export const useGuests = (opts) => useMetric('guests', opts);
+export const useFeedback = (opts) => useMetric('feedback', opts);

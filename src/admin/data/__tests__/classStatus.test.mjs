@@ -194,7 +194,7 @@ test('buildDataset: exact Dataset shape, scoping and baselines', () => {
   const ds = buildDataset(raw, ref, NOW, ALL_DAYS); // June rows: the counted-window floor is off
 
   assert.deepEqual(Object.keys(ds).sort(), [
-    'attendance', 'baselines', 'bookingSegs', 'classes', 'events', 'feedback', 'firstActivityMs', 'guestRegs', 'id',
+    'attendance', 'baselines', 'bookingSegs', 'classes', 'events', 'feedback', 'feedbackDetails', 'firstActivityMs', 'guestRegs', 'id',
     'lastActivityMs', 'nowMs', 'quality', 'simSessions', 'simUse', 'statsStart', 'unattributed', 'visits',
   ]);
   assert.equal(ds.nowMs, NOW);

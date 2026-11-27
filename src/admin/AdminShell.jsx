@@ -16,6 +16,7 @@ import ClassesPage from './pages/ClassesPage';
 import SimulatorsPage from './pages/SimulatorsPage';
 import RoomsPage from './pages/RoomsPage';
 import GuestsPage from './pages/GuestsPage';
+import FeedbackPage from './pages/FeedbackPage';
 import ChatWidget from './pages/messages/ChatWidget';
 
 const RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40';
@@ -132,6 +133,7 @@ export default function AdminShell() {
                 <Route path="simulators" element={<SimulatorsPage />} />
                 <Route path="rooms" element={<RoomsPage />} />
                 <Route path="guests" element={<GuestsPage />} />
+                <Route path="feedback" element={<FeedbackPage />} />
                 <Route path="calendar" element={null} />
                 <Route path="*" element={<Navigate to="/admin/overview" replace />} />
               </Routes>

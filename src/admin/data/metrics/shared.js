@@ -119,8 +119,9 @@ export const shareText = (n, N) => {
 //   kind abs  — a % of a number under 10 exaggerates ("+200%" for 1 → 3), so the plain
 //               difference is given instead
 //   kind pp   — difference of two percentages, in percentage points
-// |value| under 0.5 reads as "no change".
-export const makeDelta = (cur, prev, { kind = 'pct', comparable: canCompare = true } = {}) => {
+// |value| under `flatBelow` (default 0.5) reads as "no change"; a 1–5 rating passes 0.05, so
+// 4.2 → 4.4 reads "+0.2" while 4.20 → 4.22 stays "no change".
+export const makeDelta = (cur, prev, { kind = 'pct', comparable: canCompare = true, flatBelow = 0.5 } = {}) => {
   if (!canCompare || !Number.isFinite(cur) || !Number.isFinite(prev)) return null;
   let outKind = kind === 'pp' ? 'pp' : 'pct';
   let value;
@@ -136,7 +137,7 @@ export const makeDelta = (cur, prev, { kind = 'pct', comparable: canCompare = tr
   }
   value = round1(value);
   let dir = 'flat';
-  if (Math.abs(value) >= 0.5) dir = value > 0 ? 'up' : 'down';
+  if (Math.abs(value) >= flatBelow) dir = value > 0 ? 'up' : 'down';
   return { kind: outKind, value, dir, prev };
 };
 
