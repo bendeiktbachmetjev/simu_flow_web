@@ -3,8 +3,26 @@ import { useNavigate } from 'react-router-dom';
 import { getPublicAppUrl, supabase } from '../lib/supabase';
 import { ArrowLeft, Lock, Loader2, Mail, UserPlus } from 'lucide-react';
 import appIcon from '../assets/app-icon.png';
+import { normalizeEmail, signUpOutcome, validateSignUp } from '../lib/registration';
+import { registrationApi } from '../lib/registrationApi';
+import {
+  ERROR_BOX_CLASS,
+  ICON_INPUT_CLASS,
+  INFO_BOX_CLASS,
+  INPUT_ICON_CLASS,
+  LABEL_CLASS,
+  QUIET_LINK_CLASS,
+  SUBMIT_BUTTON_CLASS,
+} from './styles';
 
-export default function Login({ initialView = 'login' }) {
+const TITLES = {
+  login: ['Admin Login', 'Sign in to access the SimuFlow dashboard'],
+  forgot: ['Reset Password', 'Enter your email to receive a password reset link'],
+  signup: ['Create an Account', 'For centre administrators. Everybody else registers in the SimuFlow app.'],
+};
+
+// `api` is replaced only by the dev-only stand-in (src/admin/dev/registerDemo.js).
+export default function Login({ initialView = 'login', api = registrationApi }) {
   const navigate = useNavigate();
   const [googleLoading, setGoogleLoading] = useState(false);
   const [appleLoading, setAppleLoading] = useState(false);
@@ -13,9 +31,20 @@ export default function Login({ initialView = 'login' }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const [view, setView] = useState(initialView); // 'login' or 'forgot'
+  const [view, setView] = useState(initialView); // 'login', 'forgot' or 'signup'
   const [resetSent, setResetSent] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
+
+  const [repeatPassword, setRepeatPassword] = useState('');
+  const [signUpLoading, setSignUpLoading] = useState(false);
+  const [signUpSentTo, setSignUpSentTo] = useState(null);
+
+  const showView = (next) => {
+    setView(next);
+    setError(null);
+    setResetSent(false);
+    setSignUpSentTo(null);
+  };
 
   const handleGoogleLogin = async () => {
     setGoogleLoading(true);
@@ -101,15 +130,44 @@ export default function Login({ initialView = 'login' }) {
     }
   };
 
+  const handleSignUp = async (e) => {
+    e.preventDefault();
+    if (signUpLoading) return;
+    setError(null);
+
+    const problem = validateSignUp({ email, password, repeat: repeatPassword });
+    if (problem) {
+      setError(problem);
+      return;
+    }
+
+    setSignUpLoading(true);
+    const address = normalizeEmail(email);
+    const outcome = signUpOutcome(await api.signUp(address, password));
+    if (outcome.kind === 'error') {
+      setError(outcome.message);
+      setSignUpLoading(false);
+      return;
+    }
+    if (outcome.kind === 'session') {
+      // Confirmation is switched off: the route sees the new session and opens the gate.
+      return;
+    }
+    setPassword('');
+    setRepeatPassword('');
+    setSignUpSentTo(address);
+    setSignUpLoading(false);
+  };
+
+  const [title, subtitle] = TITLES[view] ?? TITLES.login;
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#FFFFFF] via-[#DCDCDC]/20 to-[#FFFFFF] flex flex-col justify-center items-center p-4">
       <div className="max-w-md w-full">
         <button
           onClick={() => {
-            if (view === 'forgot') {
-              setView('login');
-              setError(null);
-              setResetSent(false);
+            if (view === 'forgot' || view === 'signup') {
+              showView('login');
             } else {
               navigate('/');
             }
@@ -126,23 +184,119 @@ export default function Login({ initialView = 'login' }) {
               <img src={appIcon} alt="SimuFlow" className="w-full h-full object-cover" />
             </div>
             <h2 className="text-3xl font-extrabold text-[#414141]">
-              {view === 'login' ? 'Admin Login' : 'Reset Password'}
+              {title}
             </h2>
             <p className="text-[#414141]/70 mt-2 font-medium">
-              {view === 'login' 
-                ? 'Sign in to access the SimuFlow dashboard'
-                : 'Enter your email to receive a password reset link'
-              }
+              {subtitle}
             </p>
           </div>
 
           {error && (
-            <div className="bg-[#E64164]/10 text-[#E64164] text-sm font-semibold p-4 rounded-[16px] mb-6 border border-[#E64164]/20">
+            <div role="alert" className={`${ERROR_BOX_CLASS} mb-6`}>
               {error}
             </div>
           )}
 
-          {view === 'forgot' && resetSent ? (
+          {view === 'signup' && signUpSentTo ? (
+            <div className="space-y-6">
+              <div role="status" className={`${INFO_BOX_CLASS} space-y-2 leading-relaxed`}>
+                <p>
+                  If <span className="text-[#78003F] break-all">{signUpSentTo}</span> is a new address,
+                  a confirmation link has been sent to it.
+                </p>
+                <p className="font-medium">
+                  Open the link to confirm the address, then come back here and sign in.
+                </p>
+                <p className="font-medium">
+                  Registered before? Sign in, or reset your password if you have forgotten it.
+                </p>
+              </div>
+              <button type="button" onClick={() => showView('login')} className={SUBMIT_BUTTON_CLASS}>
+                Back to Sign in
+              </button>
+            </div>
+          ) : view === 'signup' ? (
+            <form onSubmit={handleSignUp} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="signup-email" className={LABEL_CLASS}>
+                  Email
+                </label>
+                <div className="relative">
+                  <Mail className={INPUT_ICON_CLASS} aria-hidden="true" />
+                  <input
+                    id="signup-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    autoComplete="email"
+                    inputMode="email"
+                    placeholder="admin@simuflow.net"
+                    disabled={signUpLoading}
+                    className={ICON_INPUT_CLASS}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="signup-password" className={LABEL_CLASS}>
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className={INPUT_ICON_CLASS} aria-hidden="true" />
+                  <input
+                    id="signup-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    placeholder="At least 6 characters"
+                    disabled={signUpLoading}
+                    className={ICON_INPUT_CLASS}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="signup-repeat" className={LABEL_CLASS}>
+                  Repeat the password
+                </label>
+                <div className="relative">
+                  <Lock className={INPUT_ICON_CLASS} aria-hidden="true" />
+                  <input
+                    id="signup-repeat"
+                    type="password"
+                    value={repeatPassword}
+                    onChange={(e) => setRepeatPassword(e.target.value)}
+                    required
+                    autoComplete="new-password"
+                    placeholder="Repeat the password"
+                    disabled={signUpLoading}
+                    className={ICON_INPUT_CLASS}
+                  />
+                </div>
+              </div>
+
+              <button type="submit" disabled={signUpLoading} className={SUBMIT_BUTTON_CLASS}>
+                {signUpLoading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                    Creating account...
+                  </>
+                ) : (
+                  'Create Account'
+                )}
+              </button>
+
+              <p className="text-center pt-1">
+                <button type="button" onClick={() => showView('login')} className={QUIET_LINK_CLASS}>
+                  Already have an account? Sign in
+                </button>
+              </p>
+            </form>
+          ) : view === 'forgot' && resetSent ? (
             <div className="space-y-6">
               <div className="bg-[#DCDCDC]/30 text-[#414141] text-sm font-semibold p-4 rounded-[16px] border border-[#DCDCDC]/60 text-center">
                 We've sent a password reset link to <span className="text-[#78003F]">{email}</span>. Please check your inbox and click the link to reset your password.
@@ -269,6 +423,12 @@ export default function Login({ initialView = 'login' }) {
                     'Sign in with Email'
                   )}
                 </button>
+
+                <p className="text-center">
+                  <button type="button" onClick={() => showView('signup')} className={QUIET_LINK_CLASS}>
+                    No account yet? Create one
+                  </button>
+                </p>
               </form>
 
               <div className="my-4 flex items-center gap-3">
