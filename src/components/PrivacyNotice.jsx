@@ -242,13 +242,18 @@ function BodyLt() {
             adresas, šalis, institucija, registracijos laikas ir žyma, kad sutikote su naudojimosi
             taisyklėmis.
           </p>
+          <p>
+            Simuliacijų centro administratoriai paskyrą ir profilį gali susikurti ir svetainėje
+            (www.simuflow.net/admin). Tada tvarkomi tie patys duomenys kaip ir registruojantis
+            programėlėje.
+          </p>
         </Sub>
 
         <Sub id="short-information" title="Trumpa informacija registruojantiems">
           <p>
             Prieš registraciją parodome trumpą informaciją apie duomenų tvarkymą ir galimą
-            fotografavimą. Užfiksuojame, kurią jos versiją ir kada patvirtinote, o programėlėje –
-            ir kokioje sistemoje (iOS ar Android). Pasikeitus tekstui, programėlė paprašys jį
+            fotografavimą. Užfiksuojame, kurią jos versiją ir kada patvirtinote, taip pat – kur:
+            programėlėje (iOS ar Android) ar svetainėje. Pasikeitus tekstui, programėlė paprašys jį
             patvirtinti iš naujo.
           </p>
         </Sub>
@@ -827,14 +832,19 @@ function BodyEn() {
             e-mail address, country, institution, the time you signed up, and a record that you
             agreed to the terms of use.
           </p>
+          <p>
+            Administrators of a simulation centre can also create their account and profile on the
+            website (www.simuflow.net/admin). The same data is then processed as when registering
+            in the app.
+          </p>
         </Sub>
 
         <Sub id="short-information" title="Short information for registrants">
           <p>
             Before you register, we show you short information about data processing and possible
-            photography. We record which version of it you confirmed and when, and in the app also
-            on which system (iOS or Android). If the text changes, the app will ask you to confirm
-            it again.
+            photography. We record which version of it you confirmed and when, and also where: in
+            the app (on iOS or Android) or on the website. If the text changes, the app will ask you
+            to confirm it again.
           </p>
         </Sub>
 
@@ -1293,13 +1303,13 @@ const CONTENT = {
   lt: {
     label: 'Lietuvių',
     title: 'Informacija apie asmens duomenų tvarkymą „SimuFlow“ sistemoje',
-    updated: 'Atnaujinta 2026 m. spalio 13 d.',
+    updated: 'Atnaujinta 2026 m. lapkričio 30 d.',
     Body: BodyLt,
   },
   en: {
     label: 'English',
     title: 'How SimuFlow processes personal data',
-    updated: 'Updated 13 October 2026',
+    updated: 'Updated 30 November 2026',
     Body: BodyEn,
   },
 };
