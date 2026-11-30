@@ -42,6 +42,10 @@ const TEXTS = {
 };
 TEXTS.verifying = TEXTS.ready;
 
+// After a confirmation: the secondary way out for somebody who registers as an administrator
+// on the website (the app is still the main way).
+const ADMIN_PATH = '/admin';
+
 const PAGE_PATH = '/confirm-email';
 const PAGE_TITLE = 'SimuFlow – el. pašto patvirtinimas';
 
@@ -57,7 +61,14 @@ export default function ConfirmEmail() {
   const [tokenHash] = useState(() =>
     typeof window === 'undefined' ? null : readTokenHash(window.location.search)
   );
-  const [state, setState] = useState(() => (tokenHash ? 'ready' : 'missing'));
+  const [state, setState] = useState(() => {
+    // Dev server only: `?confirmDemo=<state>` shows a state without a real link.
+    if (import.meta.env.DEV && typeof window !== 'undefined') {
+      const demo = new URLSearchParams(window.location.search).get('confirmDemo');
+      if (demo && TEXTS[demo]) return demo;
+    }
+    return tokenHash ? 'ready' : 'missing';
+  });
   const clientRef = useRef(null);
   const busyRef = useRef(false);
 
@@ -146,6 +157,20 @@ export default function ConfirmEmail() {
                 {' · '}
                 <span lang="en">You can close this window.</span>
               </p>
+            )}
+
+            {state === 'success' && (
+              <div className="mt-6 pt-5 border-t border-[#DCDCDC]/70 text-sm leading-relaxed">
+                <a
+                  href={ADMIN_PATH}
+                  className="inline-block font-semibold text-[#78003F] hover:text-[#E64164] underline-offset-2 hover:underline focus:outline-none focus-visible:underline"
+                >
+                  <span lang="lt" className="block">Registruojatės kaip administratorius? Tęskite svetainėje</span>
+                  <span lang="en" className="block mt-0.5 font-medium text-[#414141]/75">
+                    Registering as an administrator? Continue on the website
+                  </span>
+                </a>
+              </div>
             )}
           </div>
 
