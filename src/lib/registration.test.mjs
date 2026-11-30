@@ -40,6 +40,12 @@ test('validateSignUp: e-mail and password must both be filled', () => {
   assert.equal(validateSignUp(), TEXT.fillEmailPassword);
 });
 
+test('validateSignUp: no space at either end of the password (the phone app trims it)', () => {
+  assert.equal(validateSignUp({ email: 'a@b.lt', password: ' secret1', repeat: ' secret1' }), TEXT.passwordEdgeSpace);
+  assert.equal(validateSignUp({ email: 'a@b.lt', password: 'secret1 ', repeat: 'secret1 ' }), TEXT.passwordEdgeSpace);
+  assert.equal(validateSignUp({ email: 'a@b.lt', password: 'sec ret1', repeat: 'sec ret1' }), null);
+});
+
 test('validateSignUp: at least 6 characters', () => {
   assert.equal(validateSignUp({ email: 'a@b.lt', password: '12345', repeat: '12345' }), TEXT.passwordTooShort);
   assert.equal(validateSignUp({ email: 'a@b.lt', password: '123456', repeat: '123456' }), null);

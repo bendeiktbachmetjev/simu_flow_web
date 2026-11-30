@@ -12,6 +12,7 @@ export const TEXT = {
   fillEmailPassword: 'Enter your e-mail and password.',
   passwordTooShort: 'The password must have at least 6 characters.',
   passwordsDontMatch: 'The passwords do not match.',
+  passwordEdgeSpace: 'The password cannot start or end with a space.',
   fillName: 'Enter your name and surname.',
   latinOnly: 'Use Latin letters only, without accents (e.g. s instead of š).',
   acceptPolicies: 'Please agree to the Terms of Use and the Privacy Policy.',
@@ -69,6 +70,9 @@ export function validateSignUp({ email, password, repeat } = {}) {
   const pw = typeof password === 'string' ? password : '';
   const again = typeof repeat === 'string' ? repeat : '';
   if (!normalizeEmail(email) || !pw) return TEXT.fillEmailPassword;
+  // The phone app trims the password it sends, so one with a space at an end, made here,
+  // would never work there.
+  if (pw !== pw.trim()) return TEXT.passwordEdgeSpace;
   if (pw.length < MIN_PASSWORD_LENGTH) return TEXT.passwordTooShort;
   if (pw !== again) return TEXT.passwordsDontMatch;
   return null;
