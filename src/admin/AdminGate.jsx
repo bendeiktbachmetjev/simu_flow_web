@@ -1,20 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { LogOut, ShieldAlert } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { registrationApi } from '../lib/registrationApi';
+import { decideGateCard, noticeNeeded } from '../lib/registration';
+import { CARD_CLASS, PAGE_CLASS, SECONDARY_BUTTON_CLASS } from '../components/styles';
 import AdminShell from './AdminShell';
 import Splash from './ui/Splash';
 import { AdminProvider } from './context/AdminContext';
 import { resetAnalyticsCache } from './context/AnalyticsContext';
 import { DEMO_USER, exitDemoMode } from './dev/demo';
-
-const RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40';
-
-const PAGE_CLASS =
-  'min-h-screen flex items-center justify-center bg-gradient-to-b from-[#FFFFFF] via-[#DCDCDC]/20 to-[#FFFFFF] p-4';
-const CARD_CLASS =
-  'max-w-md w-full bg-[#FFFFFF] rounded-[24px] shadow-[0_8px_20px_rgba(65,65,65,0.08)] border border-[#DCDCDC]/60 p-8 text-center';
-const PRIMARY_BUTTON_CLASS = `w-full px-4 py-3 rounded-full bg-gradient-to-br from-[#78003F] to-[#E64164] text-white font-bold hover:opacity-90 transition-opacity ${RING}`;
-const SECONDARY_BUTTON_CLASS = `inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border border-[#DCDCDC] bg-[#FFFFFF] text-[#414141]/80 hover:bg-[#DCDCDC]/20 transition-colors ${RING}`;
+import OtherProfileCard from './register/OtherProfileCard';
+import FinishRegistration from './register/FinishRegistration';
 
 // The admins table lets a user read only their own row, so "no row" means "not an administrator".
 const toAdmin = (row) => ({
@@ -28,11 +24,20 @@ const toAdmin = (row) => ({
  * The admin area is administrator-only: any other signed-in account would silently see
  * empty or foreign data through RLS, and the calendar does no check of its own.
  * Mounted with key = user id, so a different user always starts from 'checking'.
+ *
+ * Without an `admins` row the person sees one of two cards (contract 17.3):
+ *   'other'    - the account has a teacher / student / resident / guest profile: say so, sign out;
+ *   'register' - no profile at all: finish registration as an administrator.
+ * `registerDemo` ({ api, user }) is the dev-server-only stand-in for the backend
+ * (src/admin/dev/registerDemo.js); it is ignored in production builds.
  */
-export default function AdminGate({ session = null, demoAdmin = null }) {
+export default function AdminGate({ session = null, demoAdmin = null, registerDemo = null }) {
   const demo = import.meta.env.DEV && demoAdmin ? demoAdmin : null;
-  const user = demo ? DEMO_USER : session?.user ?? null;
+  const regDemo = import.meta.env.DEV && registerDemo ? registerDemo : null;
+  const api = regDemo ? regDemo.api : registrationApi;
+  const user = demo ? DEMO_USER : regDemo ? regDemo.user : session?.user ?? null;
   const userId = user?.id ?? null;
+  const isDemo = Boolean(demo || regDemo);
 
   const [access, setAccess] = useState(() =>
     demo ? { status: 'admin', admin: demo } : { status: 'checking', admin: null }
@@ -42,21 +47,37 @@ export default function AdminGate({ session = null, demoAdmin = null }) {
   useEffect(() => {
     if (demo) return undefined;
     if (!userId) {
-      setAccess({ status: 'denied', admin: null });
+      setAccess({ status: 'error', admin: null });
       return undefined;
     }
 
     let active = true;
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('admins')
-          .select('id, name, surname, university')
-          .eq('id', userId)
-          .maybeSingle();
-        if (error) throw error;
+        const data = await api.readAdmin(userId);
         if (!active) return;
-        setAccess(data ? { status: 'admin', admin: toAdmin(data) } : { status: 'denied', admin: null });
+        if (data) {
+          setAccess({ status: 'admin', admin: toAdmin(data) });
+          return;
+        }
+
+        // No administrator row: has the account another kind of profile?
+        const card = decideGateCard(await api.findOtherProfile(userId));
+        if (!active) return;
+        if (card.kind === 'error') {
+          console.error('Could not read the profile tables for the administrator gate.');
+          setAccess({ status: 'error', admin: null });
+          return;
+        }
+        if (card.kind === 'other') {
+          setAccess({ status: 'other', admin: null, role: card.role });
+          return;
+        }
+
+        // Nothing at all: registration. A failed notice check shows the notice again.
+        const ack = await api.hasAcknowledgedNotice(userId);
+        if (!active) return;
+        setAccess({ status: 'register', admin: null, noticeNeeded: noticeNeeded(ack) });
       } catch (err) {
         console.error(err);
         if (active) setAccess({ status: 'error', admin: null });
@@ -66,13 +87,13 @@ export default function AdminGate({ session = null, demoAdmin = null }) {
     return () => {
       active = false;
     };
-  }, [demo, userId, attempt]);
+  }, [demo, api, userId, attempt]);
 
   // Sign-out or a different user: analytics of the previous administrator must not survive.
   useEffect(() => () => resetAnalyticsCache(), [userId]);
 
   const signOut = useCallback(async () => {
-    if (import.meta.env.DEV && demo) {
+    if (import.meta.env.DEV && isDemo) {
       exitDemoMode();
       return;
     }
@@ -80,7 +101,7 @@ export default function AdminGate({ session = null, demoAdmin = null }) {
     const { error } = await supabase.auth.signOut();
     // The server could not be reached: still end the session in this browser.
     if (error) await supabase.auth.signOut({ scope: 'local' });
-  }, [demo]);
+  }, [isDemo]);
 
   const retry = useCallback(() => {
     setAccess({ status: 'checking', admin: null });
@@ -88,31 +109,25 @@ export default function AdminGate({ session = null, demoAdmin = null }) {
   }, []);
 
   const contextValue = useMemo(
-    () => ({ user, admin: access.admin, signOut, isDemo: Boolean(demo) }),
-    [user, access.admin, signOut, demo]
+    () => ({ user, admin: access.admin, signOut, isDemo }),
+    [user, access.admin, signOut, isDemo]
   );
 
   if (access.status === 'checking') return <Splash />;
 
-  if (access.status === 'denied') {
+  if (access.status === 'other') {
+    return <OtherProfileCard email={user?.email} role={access.role} onSignOut={signOut} />;
+  }
+
+  if (access.status === 'register') {
     return (
-      <div className={PAGE_CLASS}>
-        <div className={CARD_CLASS}>
-          <div className="w-16 h-16 bg-[#E64164]/10 rounded-[20px] mx-auto flex items-center justify-center mb-5">
-            <LogOut className="w-8 h-8 text-[#E64164]" aria-hidden="true" />
-          </div>
-          <h2 className="text-2xl font-extrabold text-[#414141] mb-2">No administrator access</h2>
-          <p className="text-sm text-[#414141]/70 mb-1">You are signed in as</p>
-          <p className="text-sm font-bold text-[#414141] mb-4 break-all">{user?.email || 'unknown account'}</p>
-          <p className="text-sm text-[#414141]/70 mb-6">
-            This account is not registered as an administrator, so the dashboard
-            cannot show any center data. Sign out and use your administrator account.
-          </p>
-          <button type="button" onClick={signOut} className={PRIMARY_BUTTON_CLASS}>
-            Sign out
-          </button>
-        </div>
-      </div>
+      <FinishRegistration
+        user={user}
+        api={api}
+        noticeNeeded={access.noticeNeeded}
+        onRegistered={retry}
+        onSignOut={signOut}
+      />
     );
   }
 

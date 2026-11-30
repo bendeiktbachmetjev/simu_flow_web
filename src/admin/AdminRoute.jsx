@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import Login from '../components/Login';
@@ -7,6 +7,11 @@ import Splash from './ui/Splash';
 import { STORAGE } from './data/constants';
 import { sectionFromPath } from './nav';
 import { DEMO_ADMIN, isDemoMode } from './dev/demo';
+
+// Dev server only: `/admin?registerDemo=<scenario>` shows the registration screens with a
+// stand-in for the backend (./dev/registerDemo.js). In a production build the condition is the
+// constant `false`, so the lazy import and its chunk are dropped.
+const RegisterDemo = import.meta.env.DEV ? lazy(() => import('./dev/RegisterDemo.jsx')) : null;
 
 // Resolves the Supabase session for every /admin/* URL.
 // Google OAuth (PKCE) comes back to /admin?code=…; supabase-js finishes the code exchange
@@ -61,7 +66,18 @@ function SessionRoute() {
 }
 
 export default function AdminRoute() {
-  const [demo] = useState(() => import.meta.env.DEV && isDemoMode());
+  const [registerDemo] = useState(
+    () => import.meta.env.DEV && new URLSearchParams(window.location.search).has('registerDemo')
+  );
+  const [demo] = useState(() => import.meta.env.DEV && !registerDemo && isDemoMode());
+
+  if (import.meta.env.DEV && registerDemo && RegisterDemo) {
+    return (
+      <Suspense fallback={<Splash />}>
+        <RegisterDemo />
+      </Suspense>
+    );
+  }
 
   if (import.meta.env.DEV && demo) {
     return <AdminGate key={DEMO_ADMIN.id} demoAdmin={DEMO_ADMIN} />;
