@@ -315,6 +315,11 @@ export const buildDayReservations = ({ base, schedules = [], events = [], date }
   return result;
 };
 
+// Closed days (section 19): `closedDays` is a Map day → reason (null = none) from
+// src/lib/closedDays.js; a missing map means no marks. Returns { reason } or null.
+const closedOf = (closedDays, date) =>
+  closedDays instanceof Map && closedDays.has(date) ? { reason: closedDays.get(date) || null } : null;
+
 const countLabelFor = (scheduleCount, eventCount) => {
   const parts = [];
   if (scheduleCount > 0) {
@@ -327,7 +332,14 @@ const countLabelFor = (scheduleCount, eventCount) => {
 };
 
 // Day view: rows with lanes/heights on an hour axis (8–20 by default, expanding to fit).
-export const buildDayTimeline = ({ base, schedules = [], events = [], date, showEmptyRooms = false }) => {
+export const buildDayTimeline = ({
+  base,
+  schedules = [],
+  events = [],
+  date,
+  showEmptyRooms = false,
+  closedDays = null,
+}) => {
   if (!base) return null;
 
   const { simReservations, roomReservations, scheduleIds, eventIds } = buildDayReservations({
@@ -415,6 +427,7 @@ export const buildDayTimeline = ({ base, schedules = [], events = [], date, show
     nowPercent,
     total: scheduleCount + eventCount,
     countLabel: countLabelFor(scheduleCount, eventCount),
+    closed: closedOf(closedDays, date),
   };
 };
 
@@ -426,6 +439,7 @@ export const buildWeekGrid = ({
   days,
   selectedDate,
   showEmptyRooms = false,
+  closedDays = null,
 }) => {
   if (!base) return null;
   const weekDays = Array.isArray(days) && days.length === 7 ? days : getWeek(selectedDate).days;
@@ -461,6 +475,7 @@ export const buildWeekGrid = ({
       classCount,
       eventCount,
       countLabel: parts.length ? parts.join(' · ') : 'Free',
+      closed: closedOf(closedDays, date),
     };
   });
 
@@ -531,7 +546,7 @@ export const buildWeekGrid = ({
 // figure, so a whole month's plan (and how busy the center is) reads at a glance.
 // Counts, the busiest day and the bar scale come from the selected month's own days;
 // the padding days of the neighbouring months are shown but not counted.
-export const buildMonthGrid = ({ base, schedules = [], events = [], days, selectedDate }) => {
+export const buildMonthGrid = ({ base, schedules = [], events = [], days, selectedDate, closedDays = null }) => {
   if (!base) return null;
   const gridDays = Array.isArray(days) && days.length > 0 && days.length % 7 === 0
     ? days
@@ -570,6 +585,7 @@ export const buildMonthGrid = ({ base, schedules = [], events = [], days, select
       classCount: scheduleIds.size,
       eventCount: eventIds.size,
       bookedMinutes,
+      closed: closedOf(closedDays, date),
     };
   });
 

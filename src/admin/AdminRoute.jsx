@@ -12,6 +12,9 @@ import { DEMO_ADMIN, isDemoMode } from './dev/demo';
 // stand-in for the backend (./dev/registerDemo.js). In a production build the condition is the
 // constant `false`, so the lazy import and its chunk are dropped.
 const RegisterDemo = import.meta.env.DEV ? lazy(() => import('./dev/RegisterDemo.jsx')) : null;
+// Dev server only: `/admin?closedDaysDemo[=<scenario>]` shows the calendar's closed days on an
+// in-memory stand-in (./dev/closedDaysDemo.js), dropped from production builds the same way.
+const ClosedDaysDemo = import.meta.env.DEV ? lazy(() => import('./dev/ClosedDaysDemo.jsx')) : null;
 
 // Resolves the Supabase session for every /admin/* URL.
 // Google OAuth (PKCE) comes back to /admin?code=…; supabase-js finishes the code exchange
@@ -69,12 +72,23 @@ export default function AdminRoute() {
   const [registerDemo] = useState(
     () => import.meta.env.DEV && new URLSearchParams(window.location.search).has('registerDemo')
   );
-  const [demo] = useState(() => import.meta.env.DEV && !registerDemo && isDemoMode());
+  const [closedDaysDemo] = useState(
+    () => import.meta.env.DEV && !registerDemo && new URLSearchParams(window.location.search).has('closedDaysDemo')
+  );
+  const [demo] = useState(() => import.meta.env.DEV && !registerDemo && !closedDaysDemo && isDemoMode());
 
   if (import.meta.env.DEV && registerDemo && RegisterDemo) {
     return (
       <Suspense fallback={<Splash />}>
         <RegisterDemo />
+      </Suspense>
+    );
+  }
+
+  if (import.meta.env.DEV && closedDaysDemo && ClosedDaysDemo) {
+    return (
+      <Suspense fallback={<Splash />}>
+        <ClosedDaysDemo />
       </Suspense>
     );
   }

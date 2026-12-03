@@ -2,6 +2,7 @@ import React from 'react';
 import moment from 'moment';
 import { Headset, Plus, Ticket } from 'lucide-react';
 import { MAX_VISIBLE_CHIPS, PILL_GRADIENTS, formatTime } from './model';
+import { CLOSED_DAY_BACKGROUND, closedMarkTitle } from './closedMark';
 
 // Mon … Sun column headers; computed once, the locale never changes at runtime.
 const WEEKDAY_LABELS = Array.from({ length: 7 }, (_, i) =>
@@ -76,6 +77,7 @@ function MonthCell({ day, isFirstInRow, onOpenDay, onEditEvent, onAddEvent, onHo
       className={`flex flex-col gap-1 min-h-[112px] min-w-0 px-1.5 py-1.5 ${
         isFirstInRow ? '' : 'border-l border-[#DCDCDC]/40'
       } ${cellBg}`}
+      style={day.closed ? CLOSED_DAY_BACKGROUND : undefined}
     >
       <div className="flex items-center justify-between gap-1">
         <button
@@ -86,7 +88,8 @@ function MonthCell({ day, isFirstInRow, onOpenDay, onEditEvent, onAddEvent, onHo
         >
           {day.dayNum}
         </button>
-        {onAddEvent && (
+        {/* No new reservation can be made on a closed day, so it offers no "+". */}
+        {onAddEvent && !day.closed && (
           <button
             type="button"
             className="w-6 h-6 rounded-full flex items-center justify-center text-[#414141]/30 hover:text-[#78003F] hover:bg-[#78003F]/8 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40"
@@ -98,6 +101,18 @@ function MonthCell({ day, isFirstInRow, onOpenDay, onEditEvent, onAddEvent, onHo
           </button>
         )}
       </div>
+
+      {day.closed && (
+        <div
+          className="min-w-0 h-[20px] px-2 rounded-full flex items-center gap-1 text-[10px] leading-none bg-[#E64164]/10 text-[#E64164]"
+          title={closedMarkTitle(day.closed.reason)}
+        >
+          <span className="font-extrabold shrink-0">Closed</span>
+          {day.closed.reason && (
+            <span className="font-semibold truncate text-[#E64164]/80">· {day.closed.reason}</span>
+          )}
+        </div>
+      )}
 
       {/* Load bar: planned hours that day against an 8-hour day (or the month's busiest day). */}
       {day.loadPercent > 0 && (

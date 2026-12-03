@@ -1,8 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../lib/supabase';
-import { CalendarDays, Loader2, Pencil, Star, Trash2, Users, X } from 'lucide-react';
+import { CalendarDays, CalendarOff, Loader2, Pencil, Star, Trash2, Users, X } from 'lucide-react';
 import moment from 'moment';
+import { createClosedDaysApi } from '../lib/closedDaysApi';
+import {
+  closedDayMap,
+  closedRefusalText,
+  firstClosedDayTouched,
+  localDayKey,
+  refusalText,
+  windowDayRange,
+} from '../lib/closedDays';
 
 // Event access codes are gone: a new event is inserted without a code and the database fills
 // the column in (migration 046), so older app versions keep working.
@@ -24,6 +33,9 @@ const UPDATE_NOT_PERMITTED_MESSAGE =
 const RESOURCE_BUSY_PREFIX = 'RESOURCE_BUSY';
 const AVAILABILITY_DEBOUNCE_MS = 300;
 const IDLE_AVAILABILITY = { status: 'idle', busy: {}, error: null };
+// Closed days (section 19) the window touches: `closed` = { day, reason } of the first one, or null.
+// `key` = `from|to` (UTC ISO) of the window the answer belongs to.
+const IDLE_CLOSED_CHECK = { status: 'idle', closed: null, key: null };
 
 const INPUT_CLASS =
   'w-full px-4 py-3 rounded-[16px] border border-transparent bg-[#DCDCDC]/40 text-[#414141] font-medium placeholder:text-[#414141]/40 focus:outline-none focus:ring-2 focus:ring-[#78003F] focus:bg-[#DCDCDC]/30 transition-all';
@@ -144,9 +156,9 @@ const attendeeName = (a) => {
 const IDLE_REMOTE = { status: 'idle', data: null, error: null };
 
 // One rpc call for the edit view; resolves to { status: 'ready', data } or { status: 'error', error }.
-const callRpc = async (name, args) => {
+const callRpc = async (client, name, args) => {
   try {
-    const { data, error } = await supabase.rpc(name, args);
+    const { data, error } = await client.rpc(name, args);
     if (error) throw error;
     return { status: 'ready', data, error: null };
   } catch (err) {
@@ -288,7 +300,9 @@ function FeedbackBlock({ feedback }) {
   );
 }
 
+// `client` is the Supabase client; only the dev-server stand-in passes another one.
 export default function EventModal({
+  client = supabase,
   open,
   mode = 'create',
   event = null,
@@ -314,6 +328,7 @@ export default function EventModal({
   // Edit mode only: who checked in (booking_roster) and the feedback summary (feedback_summary).
   const [roster, setRoster] = useState(IDLE_REMOTE);
   const [feedback, setFeedback] = useState(IDLE_REMOTE);
+  const [closedCheck, setClosedCheck] = useState(IDLE_CLOSED_CHECK);
 
   const defaultDateRef = useRef(defaultDate);
   defaultDateRef.current = defaultDate;
@@ -329,6 +344,9 @@ export default function EventModal({
   const availabilitySeqRef = useRef(0);
   // `from|to` (UTC ISO) of the window the current 'ready' busy map was computed for.
   const readyWindowRef = useRef(null);
+  // The same two guards for the closed-day check.
+  const closedSeqRef = useRef(0);
+  const closedReadyWindowRef = useRef(null);
 
   const busy = saving || deleting;
 
@@ -348,7 +366,7 @@ export default function EventModal({
     setAvailability((a) => ({ ...a, status: 'checking', error: null }));
     let result;
     try {
-      result = await supabase.rpc('resource_availability', {
+      result = await client.rpc('resource_availability', {
         p_university: university,
         p_from: from,
         p_to: to,
@@ -379,6 +397,47 @@ export default function EventModal({
   const runAvailabilityCheckRef = useRef(runAvailabilityCheck);
   runAvailabilityCheckRef.current = runAvailabilityCheck;
 
+  // An event that already sits on a closed day may be changed in everything but its time
+  // (19.2), so the check runs only for a new event or a changed start or end.
+  const timeUnchanged = (timeWindow) =>
+    isEdit &&
+    Boolean(event?.starts_at && event?.ends_at) &&
+    moment(event.starts_at).valueOf() === timeWindow.start.valueOf() &&
+    moment(event.ends_at).valueOf() === timeWindow.end.valueOf();
+
+  // Asks the database for the closed days of the window's own dates. Resolves to the first one
+  // the window touches ({ day, reason }), or null: none, the check did not run, failed (the
+  // database still refuses on save) or was superseded.
+  const runClosedCheck = async (timeWindow) => {
+    closedSeqRef.current += 1;
+    const seq = closedSeqRef.current;
+    if (!timeWindow || !university || timeUnchanged(timeWindow)) {
+      closedReadyWindowRef.current = null;
+      setClosedCheck(IDLE_CLOSED_CHECK);
+      return null;
+    }
+    const key = `${timeWindow.start.toISOString()}|${timeWindow.end.toISOString()}`;
+    const range = windowDayRange(timeWindow.start.toDate(), timeWindow.end.toDate());
+    setClosedCheck((c) => ({ ...c, status: 'checking' }));
+    let closed = null;
+    try {
+      const rows = await createClosedDaysApi(client).list(range.from, range.to);
+      closed = firstClosedDayTouched(timeWindow.start.toDate(), timeWindow.end.toDate(), closedDayMap(rows));
+    } catch (err) {
+      if (seq !== closedSeqRef.current) return null;
+      console.error(err);
+      closedReadyWindowRef.current = null;
+      setClosedCheck({ status: 'error', closed: null, key: null });
+      return null;
+    }
+    if (seq !== closedSeqRef.current) return null;
+    closedReadyWindowRef.current = key;
+    setClosedCheck({ status: 'ready', closed, key });
+    return closed;
+  };
+  const runClosedCheckRef = useRef(runClosedCheck);
+  runClosedCheckRef.current = runClosedCheck;
+
   useEffect(() => {
     if (!open) return;
     setForm(
@@ -393,6 +452,9 @@ export default function EventModal({
     availabilitySeqRef.current += 1;
     readyWindowRef.current = null;
     setAvailability(IDLE_AVAILABILITY);
+    closedSeqRef.current += 1;
+    closedReadyWindowRef.current = null;
+    setClosedCheck(IDLE_CLOSED_CHECK);
   }, [open]);
 
   // Both calls fail soft: the form stays usable and each block shows a short inline message.
@@ -404,16 +466,16 @@ export default function EventModal({
     let cancelled = false;
     setRoster({ status: 'loading', data: null, error: null });
     setFeedback({ status: 'loading', data: null, error: null });
-    callRpc('booking_roster', { p_kind: 'event', p_id: editId }).then((result) => {
+    callRpc(client, 'booking_roster', { p_kind: 'event', p_id: editId }).then((result) => {
       if (!cancelled) setRoster(result);
     });
-    callRpc('feedback_summary', { p_kind: 'event', p_id: editId }).then((result) => {
+    callRpc(client, 'feedback_summary', { p_kind: 'event', p_id: editId }).then((result) => {
       if (!cancelled) setFeedback(result);
     });
     return () => {
       cancelled = true;
     };
-  }, [editId]);
+  }, [editId, client]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -451,6 +513,29 @@ export default function EventModal({
     let cancelled = false;
     const timer = setTimeout(() => {
       if (!cancelled) runAvailabilityCheckRef.current(timeWindow);
+    }, AVAILABILITY_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, form.startDate, form.startTime, form.endDate, form.endTime, university]);
+
+  // The closed-day check follows the window the same way, with the same debounce.
+  useEffect(() => {
+    if (!open) {
+      closedSeqRef.current += 1;
+      return undefined;
+    }
+    const timeWindow = windowFromForm(form);
+    if (!timeWindow || !university) {
+      closedSeqRef.current += 1;
+      closedReadyWindowRef.current = null;
+      setClosedCheck(IDLE_CLOSED_CHECK);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (!cancelled) runClosedCheckRef.current(timeWindow);
     }, AVAILABILITY_DEBOUNCE_MS);
     return () => {
       cancelled = true;
@@ -573,6 +658,16 @@ export default function EventModal({
 
     setSaving(true);
     try {
+      // A closed day blocks the save before the database has to. Reuse the banner's answer when
+      // it was computed for exactly this window; otherwise ask the database right now.
+      const closed =
+        closedCheck.status === 'ready' &&
+        closedCheck.key === `${startsAt}|${endsAt}` &&
+        closedReadyWindowRef.current === closedCheck.key
+          ? closedCheck.closed
+          : await runClosedCheck(timeWindow);
+      if (closed) return fail(closedRefusalText(closed.day, closed.reason));
+
       // Busy resources block the save before the DB trigger has to. Reuse the hint map when it
       // was computed for exactly this window; otherwise (debounce pending, still checking, or an
       // earlier failure) ask the DB right now.
@@ -584,7 +679,7 @@ export default function EventModal({
       if (conflicts.length > 0) return fail(busyMessage(conflicts.join(', ')));
 
       if (isEdit) {
-        const { data, error: updateError } = await supabase
+        const { data, error: updateError } = await client
           .from('event_codes')
           .update({
             event_name: name,
@@ -611,7 +706,7 @@ export default function EventModal({
         });
         onClose();
       } else {
-        const { data, error: insertError } = await supabase
+        const { data, error: insertError } = await client
           .from('event_codes')
           .insert([
             {
@@ -640,7 +735,13 @@ export default function EventModal({
     } catch (err) {
       console.error(err);
       const message = typeof err?.message === 'string' ? err.message : '';
-      if (message.startsWith(RESOURCE_BUSY_PREFIX)) {
+      // The closed-day refusal also starts with RESOURCE_BUSY (19.2), so it is told apart first.
+      const closedText = refusalText(err, localDayKey(timeWindow.start.toDate()));
+      if (closedText) {
+        setError(closedText);
+        // Show the banner too (a race with another administrator, or a failed check).
+        runClosedCheck(timeWindow);
+      } else if (message.startsWith(RESOURCE_BUSY_PREFIX)) {
         // The trigger caught an overlap the pre-check missed (a race, or a failed check): refresh
         // the hints right away so the chips mark the conflict, then show the same banner.
         const busyMap = await runAvailabilityCheck(timeWindow);
@@ -665,7 +766,7 @@ export default function EventModal({
     setError(null);
     setDeleting(true);
     try {
-      const { error: deleteError } = await supabase
+      const { error: deleteError } = await client
         .from('event_codes')
         .delete()
         .eq('id', event.id);
@@ -896,6 +997,18 @@ export default function EventModal({
               />
             </div>
             <p className={HINT_CLASS}>Times are in your local time zone.</p>
+            {timeWindow &&
+              closedCheck.status === 'ready' &&
+              closedCheck.closed &&
+              closedCheck.key === `${timeWindow.start.toISOString()}|${timeWindow.end.toISOString()}` && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 px-4 py-3 rounded-[16px] border border-[#E64164]/25 bg-[#E64164]/8 text-sm font-semibold text-[#E64164]"
+              >
+                <CalendarOff className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>{closedRefusalText(closedCheck.closed.day, closedCheck.closed.reason)}</span>
+              </div>
+            )}
           </div>
 
           <div>

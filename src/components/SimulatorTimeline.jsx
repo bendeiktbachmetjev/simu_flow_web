@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import {
   CalendarDays,
+  CalendarOff,
   CalendarPlus,
   ChevronLeft,
   ChevronRight,
@@ -12,6 +13,9 @@ import {
 } from 'lucide-react';
 import moment from 'moment';
 import EventModal from './EventModal';
+import ClosedDaysDialog from './ClosedDaysDialog';
+import { createClosedDaysApi } from '../lib/closedDaysApi';
+import { TEXT as CLOSED_TEXT, closedDayMap, writeErrorText } from '../lib/closedDays';
 import WeekGrid from './timeline/WeekGrid';
 import MonthGrid from './timeline/MonthGrid';
 import EventsStrip from './timeline/EventsStrip';
@@ -75,13 +79,30 @@ const MONTH_INPUT_SUPPORTED = (() => {
   }
 })();
 
-export default function SimulatorTimeline() {
+// `client` is the Supabase client; only the dev-server stand-in (src/admin/dev/closedDaysDemo.js)
+// passes another one, together with the `initial*` props that open it on a given state.
+export default function SimulatorTimeline({
+  client = supabase,
+  initialDate = null,
+  initialView = null,
+  initialOpen = null,
+}) {
   // The single navigation anchor in every mode ('YYYY-MM-DD').
-  const [selectedDate, setSelectedDate] = useState(moment().format('YYYY-MM-DD'));
-  const [viewMode, setViewMode] = useState(readStoredViewMode); // 'day' | 'week' | 'month'
+  const [selectedDate, setSelectedDate] = useState(() => initialDate || moment().format('YYYY-MM-DD'));
+  // 'day' | 'week' | 'month'
+  const [viewMode, setViewMode] = useState(() =>
+    VIEW_MODES.includes(initialView) ? initialView : readStoredViewMode()
+  );
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
   const [eventsListOpen, setEventsListOpen] = useState(false);
-  const [modal, setModal] = useState(null); // null | { mode: 'create', date? } | { mode: 'edit', event }
+  // null | { mode: 'create', date? } | { mode: 'edit', event }
+  const [modal, setModal] = useState(() => (initialOpen === 'event' ? { mode: 'create', date: null } : null));
+  const [closedDialogOpen, setClosedDialogOpen] = useState(initialOpen === 'closedDays');
+  // Closed days of the fetched range: Map day → reason (section 19). Empty when the call failed.
+  const [closedDays, setClosedDays] = useState(() => new Map());
+  // Day view banner: 'confirm' while "Reopen" asks, 'working' while it runs; error text below it.
+  const [bannerReopen, setBannerReopen] = useState(null);
+  const [bannerError, setBannerError] = useState(null);
   const [focusRowKey, setFocusRowKey] = useState(null); // row to highlight after a week → day drill-down
   const [base, setBase] = useState(null); // { userId, university, simulators, rooms, teacherMap, teacherIds, teachers }
   const [schedules, setSchedules] = useState([]);
@@ -95,6 +116,7 @@ export default function SimulatorTimeline() {
   const [error, setError] = useState(null);
   const [hovered, setHovered] = useState(null); // { item, x, top, bottom }
   const focusRowRef = useRef(null);
+  const closedApi = useMemo(() => createClosedDaysApi(client), [client]);
 
   // ISO week (Monday first) containing the anchor day; DST-safe (no millisecond day math).
   const week = useMemo(() => getWeek(selectedDate), [selectedDate]);
@@ -132,11 +154,11 @@ export default function SimulatorTimeline() {
   useEffect(() => {
     const loadBase = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { user } } = await client.auth.getUser();
 
         let university = null;
         if (user?.id) {
-          const { data: adminRow } = await supabase
+          const { data: adminRow } = await client
             .from('admins')
             .select('university')
             .eq('id', user.id)
@@ -144,17 +166,17 @@ export default function SimulatorTimeline() {
           university = adminRow?.university || null;
         }
 
-        let simQuery = supabase.from('simulators').select('id, number, name');
+        let simQuery = client.from('simulators').select('id, number, name');
         if (university) simQuery = simQuery.eq('university', university);
         const { data: sims, error: simErr } = await simQuery;
         if (simErr) throw simErr;
 
-        let roomQuery = supabase.from('rooms').select('name');
+        let roomQuery = client.from('rooms').select('name');
         if (university) roomQuery = roomQuery.eq('university', university);
         const { data: rms, error: roomErr } = await roomQuery;
         if (roomErr) throw roomErr;
 
-        let teacherQuery = supabase.from('teachers').select('id, name, surname');
+        let teacherQuery = client.from('teachers').select('id, name, surname');
         if (university) teacherQuery = teacherQuery.eq('university', university);
         const { data: tchs, error: tchErr } = await teacherQuery;
         if (tchErr) throw tchErr;
@@ -207,7 +229,7 @@ export default function SimulatorTimeline() {
         if (base.university && base.teacherIds.length === 0) {
           scheduleQuery = Promise.resolve({ data: [], error: null });
         } else {
-          scheduleQuery = supabase
+          scheduleQuery = client
             .from('teacher_schedules')
             .select('id, teacher_id, title, session_date, start_time, end_time, simulators, rooms, notes, course, groups, needs_assistance')
             .gte('session_date', range.days[0])
@@ -216,7 +238,7 @@ export default function SimulatorTimeline() {
         }
 
         // Events overlapping the local range, compared as UTC instants.
-        let eventQuery = supabase
+        let eventQuery = client
           .from('event_codes')
           .select(EVENT_SELECT)
           .lt('starts_at', range.to.toISOString())
@@ -226,7 +248,7 @@ export default function SimulatorTimeline() {
 
         // Events whose dates were cleared are invisible to the overlap query; list them separately.
         const unscheduledQuery = base.university
-          ? supabase
+          ? client
               .from('event_codes')
               .select(EVENT_SELECT)
               .is('starts_at', null)
@@ -236,7 +258,7 @@ export default function SimulatorTimeline() {
 
         // Fails soft: the calendar draws without the "Checked in" lines if this call fails.
         const countsQuery = Promise.resolve(
-          supabase.rpc('booking_counts', { p_from: range.from.toISOString(), p_to: range.to.toISOString() })
+          client.rpc('booking_counts', { p_from: range.from.toISOString(), p_to: range.to.toISOString() })
         )
           .then(({ data, error: countsErr }) => {
             if (countsErr) throw countsErr;
@@ -251,14 +273,25 @@ export default function SimulatorTimeline() {
             return null;
           });
 
+        // Fails soft too: a failed call (or a database without migration 053) = no marks.
+        const closedQuery = closedApi
+          .list(range.days[0], range.days[range.days.length - 1])
+          .then((rows) => closedDayMap(rows))
+          .catch((closedErr) => {
+            console.error(closedErr);
+            return new Map();
+          });
+
         const [
           { data: schedData, error: schedErr },
           { data: eventData, error: eventErr },
           { data: unscheduledData, error: unscheduledErr },
           counts,
-        ] = await Promise.all([scheduleQuery, eventQuery, unscheduledQuery, countsQuery]);
+          closed,
+        ] = await Promise.all([scheduleQuery, eventQuery, unscheduledQuery, countsQuery, closedQuery]);
         if (cancelled) return;
         setAttendeeCounts(counts);
+        setClosedDays(closed);
         // Keep whatever loaded; a failed source must not leave the previous range's pills on screen.
         setSchedules(schedErr ? [] : schedData || []);
         setEvents(eventErr ? [] : eventData || []);
@@ -280,30 +313,30 @@ export default function SimulatorTimeline() {
     return () => {
       cancelled = true;
     };
-  }, [base, range.key, refreshKey]);
+  }, [base, range.key, refreshKey, client, closedApi]);
 
   const timeline = useMemo(
     () =>
       base
-        ? buildDayTimeline({ base, schedules, events, date: selectedDate, showEmptyRooms })
+        ? buildDayTimeline({ base, schedules, events, date: selectedDate, showEmptyRooms, closedDays })
         : null,
-    [base, schedules, events, selectedDate, showEmptyRooms]
+    [base, schedules, events, selectedDate, showEmptyRooms, closedDays]
   );
 
   const weekGrid = useMemo(
     () =>
       base && viewMode === 'week'
-        ? buildWeekGrid({ base, schedules, events, days: week.days, selectedDate, showEmptyRooms })
+        ? buildWeekGrid({ base, schedules, events, days: week.days, selectedDate, showEmptyRooms, closedDays })
         : null,
-    [base, schedules, events, week, selectedDate, showEmptyRooms, viewMode]
+    [base, schedules, events, week, selectedDate, showEmptyRooms, viewMode, closedDays]
   );
 
   const monthGrid = useMemo(
     () =>
       base && viewMode === 'month'
-        ? buildMonthGrid({ base, schedules, events, days: month.days, selectedDate })
+        ? buildMonthGrid({ base, schedules, events, days: month.days, selectedDate, closedDays })
         : null,
-    [base, schedules, events, month, selectedDate, viewMode]
+    [base, schedules, events, month, selectedDate, viewMode, closedDays]
   );
 
   const periodEvents = useMemo(() => {
@@ -399,6 +432,35 @@ export default function SimulatorTimeline() {
   };
 
   const handleEventDeleted = () => setRefreshKey(k => k + 1);
+
+  // The day banner's confirm belongs to the day it was asked on.
+  useEffect(() => {
+    setBannerReopen(null);
+    setBannerError(null);
+  }, [selectedDate]);
+
+  const openClosedDays = () => {
+    setHovered(null);
+    setClosedDialogOpen(true);
+  };
+
+  // The dialog closed or reopened a day: reload the marks with the rest of the range.
+  const handleClosedDaysChanged = () => setRefreshKey(k => k + 1);
+
+  const reopenFromBanner = async () => {
+    if (bannerReopen === 'working') return;
+    setBannerReopen('working');
+    setBannerError(null);
+    try {
+      await closedApi.reopen(selectedDate);
+      setBannerReopen(null);
+      setRefreshKey(k => k + 1);
+    } catch (err) {
+      console.error(err);
+      setBannerReopen('confirm');
+      setBannerError(writeErrorText(err));
+    }
+  };
 
   // After a week → day drill-down, scroll the row into view and highlight it briefly.
   useEffect(() => {
@@ -579,14 +641,23 @@ export default function SimulatorTimeline() {
         </div>
 
         <span
-          className="inline-flex shrink-0"
+          className="inline-flex flex-wrap shrink-0 gap-2"
           title={base && !canCreate ? NO_UNIVERSITY_MESSAGE : undefined}
         >
           <button
             type="button"
+            onClick={openClosedDays}
+            disabled={!canCreate}
+            className="inline-flex items-center gap-2 whitespace-nowrap px-5 py-2.5 rounded-full text-sm font-bold border border-[#78003F]/30 bg-[#FFFFFF] text-[#78003F] hover:bg-[#78003F]/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <CalendarOff className="w-4 h-4" />
+            {CLOSED_TEXT.title}
+          </button>
+          <button
+            type="button"
             onClick={() => openCreate()}
             disabled={!canCreate}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-bold bg-gradient-to-br from-[#78003F] to-[#E64164] text-white shadow-[0_4px_12px_rgba(120,0,63,0.25)] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-2 whitespace-nowrap px-5 py-2.5 rounded-full text-sm font-bold bg-gradient-to-br from-[#78003F] to-[#E64164] text-white shadow-[0_4px_12px_rgba(120,0,63,0.25)] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <CalendarPlus className="w-4 h-4" />
             Create event
@@ -771,6 +842,64 @@ export default function SimulatorTimeline() {
         <div className="text-sm font-semibold text-[#E64164] mb-4">{error}</div>
       )}
 
+      {viewMode === 'day' && timeline?.closed && (
+        <div
+          role="status"
+          className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 mb-4 px-4 py-3 rounded-[16px] border border-[#E64164]/25 bg-[#E64164]/8"
+        >
+          <div className="min-w-0 flex items-start gap-2">
+            <CalendarOff className="w-4 h-4 mt-0.5 shrink-0 text-[#E64164]" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[#414141]">{CLOSED_TEXT.dayBanner}</p>
+              {timeline.closed.reason && (
+                <p className="text-xs font-medium text-[#414141]/70 mt-0.5 break-words">{timeline.closed.reason}</p>
+              )}
+              {bannerReopen && (
+                <p className="text-xs font-semibold text-[#414141] mt-2">{CLOSED_TEXT.reopenConfirm}</p>
+              )}
+              {bannerError && (
+                <p role="alert" className="text-xs font-semibold text-[#E64164] mt-1">{bannerError}</p>
+              )}
+            </div>
+          </div>
+          {canCreate && (
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {bannerReopen ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={reopenFromBanner}
+                    disabled={bannerReopen === 'working'}
+                    className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#E64164] text-white hover:opacity-90 transition-opacity disabled:opacity-70"
+                  >
+                    {CLOSED_TEXT.reopen}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBannerReopen(null);
+                      setBannerError(null);
+                    }}
+                    disabled={bannerReopen === 'working'}
+                    className="px-3 py-1.5 rounded-full text-xs font-semibold border border-[#DCDCDC] bg-[#FFFFFF] text-[#414141]/80 hover:bg-[#DCDCDC]/20 transition-colors disabled:opacity-70"
+                  >
+                    {CLOSED_TEXT.cancel}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setBannerReopen('confirm')}
+                  className="px-3 py-1.5 rounded-full text-xs font-semibold border border-[#DCDCDC] bg-[#FFFFFF] text-[#414141]/80 hover:bg-[#DCDCDC]/20 transition-colors"
+                >
+                  {CLOSED_TEXT.reopen}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {!timeline || (loading && !hasLoaded) ? (
         <div className="h-48 flex items-center justify-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-t-2 border-[#78003F] border-opacity-40"></div>
@@ -860,7 +989,8 @@ export default function SimulatorTimeline() {
                 );
               })}
 
-              {timeline.total === 0 && !loading && (
+              {/* A closed day is not "free": its banner above says why nothing is there. */}
+              {timeline.total === 0 && !loading && !timeline.closed && (
                 <div className="text-center text-sm font-medium text-[#414141]/50 mt-4">
                   No reservations on {moment(selectedDate, 'YYYY-MM-DD').format('MMMM D')} — all simulators and rooms are free.
                 </div>
@@ -975,7 +1105,16 @@ export default function SimulatorTimeline() {
         </div>
       )}
 
+      <ClosedDaysDialog
+        open={closedDialogOpen}
+        onClose={() => setClosedDialogOpen(false)}
+        onChanged={handleClosedDaysChanged}
+        api={closedApi}
+        calendarDay={selectedDate}
+      />
+
       <EventModal
+        client={client}
         open={modal !== null}
         mode={modal?.mode ?? 'create'}
         event={modal?.event ?? null}

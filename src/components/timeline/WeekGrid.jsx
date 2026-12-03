@@ -8,6 +8,7 @@ import {
   PILL_GRADIENTS,
   WEEK_MIN_WIDTH,
 } from './model';
+import { CLOSED_DAY_BACKGROUND, closedMarkTitle } from './closedMark';
 
 // Every grid row shares this template so the label column and the seven day
 // columns line up from the header down to the last room.
@@ -97,9 +98,9 @@ export default function WeekGrid({
             <button
               type="button"
               className={`group w-full flex flex-col items-center justify-center gap-0.5 h-16 rounded-[12px] hover:bg-[#DCDCDC]/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40 ${
-                d.isWeekend ? 'bg-[#DCDCDC]/10' : ''
+                d.closed ? 'bg-[#E64164]/8' : d.isWeekend ? 'bg-[#DCDCDC]/10' : ''
               }`}
-              title={`Open ${moment(d.date, 'YYYY-MM-DD').format('dddd D MMMM')} in day view`}
+              title={`${d.closed ? `${closedMarkTitle(d.closed.reason)}\n` : ''}Open ${moment(d.date, 'YYYY-MM-DD').format('dddd D MMMM')} in day view`}
               onClick={() => onOpenDay?.(d.date, null)}
             >
               <span className="text-[10px] font-extrabold tracking-[0.08em] uppercase text-[#414141]/45">
@@ -116,11 +117,20 @@ export default function WeekGrid({
               >
                 {d.dayNum}
               </span>
-              <span className="text-[10px] font-semibold text-[#414141]/40 truncate max-w-full px-1">
-                {d.countLabel}
-              </span>
+              {d.closed ? (
+                // Closed day: the mark replaces "Free"; what is planned stays next to it.
+                <span className="text-[10px] font-semibold text-[#414141]/40 truncate max-w-full px-1">
+                  <span className="font-extrabold text-[#E64164]">Closed</span>
+                  {d.classCount + d.eventCount > 0 ? ` · ${d.countLabel}` : ''}
+                </span>
+              ) : (
+                <span className="text-[10px] font-semibold text-[#414141]/40 truncate max-w-full px-1">
+                  {d.countLabel}
+                </span>
+              )}
             </button>
-            {onAddEvent && (
+            {/* No new reservation can be made on a closed day, so it offers no "+". */}
+            {onAddEvent && !d.closed && (
               <button
                 type="button"
                 className="absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center text-[#414141]/30 hover:text-[#78003F] hover:bg-[#78003F]/8 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#78003F]/40"
@@ -179,6 +189,7 @@ export default function WeekGrid({
                               ? 'bg-[#DCDCDC]/10'
                               : ''
                         }`}
+                        style={day?.closed ? CLOSED_DAY_BACKGROUND : undefined}
                       >
                         {section.key === 'simulators' && !row.hasAny && dayIndex === 0 && (
                           <span className="text-[11px] font-medium text-[#414141]/35 px-1 self-start">
