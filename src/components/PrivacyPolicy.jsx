@@ -63,6 +63,16 @@ export default function PrivacyPolicy() {
             or object to processing. Requests are typically handled together with the institution
             operating the platform.
           </p>
+          <p>
+            To delete your account and profile, see{' '}
+            <a
+              href="/delete-account"
+              className="font-semibold text-[#78003F] underline decoration-[#E64164]/40 hover:decoration-[#E64164]"
+            >
+              Delete account / Paskyros ištrynimas
+            </a>
+            .
+          </p>
         </section>
 
         <section className="space-y-2">

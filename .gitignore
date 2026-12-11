@@ -6,3 +6,4 @@ dist-ssr
 media
 .env
 .env.*
+.gstack/

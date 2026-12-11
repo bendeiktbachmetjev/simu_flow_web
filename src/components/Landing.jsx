@@ -301,9 +301,22 @@ export default function Landing() {
         </section>
 
         {/* ── Footer ── */}
-        <footer className="max-w-6xl mx-auto px-4 py-6 text-xs text-[#414141]/60 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between border-t border-[#DCDCDC]/60">
-          <span>&copy; {new Date().getFullYear()} SimuFlow. All rights reserved.</span>
-          <span>For institutional use in simulation and training environments.</span>
+        <footer className="max-w-6xl mx-auto px-4 py-6 text-xs text-[#414141]/60 border-t border-[#DCDCDC]/60 space-y-3">
+          <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 font-semibold text-[#414141]/70">
+            <a href="/privacy" className="hover:text-[#414141] transition-colors">
+              Privacy Policy
+            </a>
+            <a href="/terms" className="hover:text-[#414141] transition-colors">
+              Terms of Use
+            </a>
+            <a href="/delete-account" className="hover:text-[#414141] transition-colors">
+              Delete account / Paskyros ištrynimas
+            </a>
+          </nav>
+          <div className="flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
+            <span>&copy; {new Date().getFullYear()} SimuFlow. All rights reserved.</span>
+            <span>For institutional use in simulation and training environments.</span>
+          </div>
         </footer>
       </main>
     </div>
