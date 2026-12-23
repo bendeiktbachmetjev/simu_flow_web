@@ -305,9 +305,6 @@ export default function FinishRegistration({ user, api, noticeNeeded, onRegister
                       disabled={busy}
                       className={INPUT_CLASS}
                     />
-                    <p className="mt-1.5 text-xs text-[#414141]/60">
-                      Latin letters only, without accents (e.g. s instead of š).
-                    </p>
                   </div>
 
                   <div className="space-y-3 pt-1">
