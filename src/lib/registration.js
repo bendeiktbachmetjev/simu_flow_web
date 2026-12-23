@@ -14,7 +14,7 @@ export const TEXT = {
   passwordsDontMatch: 'The passwords do not match.',
   passwordEdgeSpace: 'The password cannot start or end with a space.',
   fillName: 'Enter your name and surname.',
-  latinOnly: 'Use Latin letters only, without accents (e.g. s instead of š).',
+  latinOnly: 'Use Latin letters only.',
   acceptPolicies: 'Please agree to the Terms of Use and the Privacy Policy.',
   noticeRequired: 'Please tick the box to confirm that you have read the information.',
   noticeSaveError: 'Could not save. Check your internet connection and try again.',
@@ -186,8 +186,9 @@ export function cleanCode(code) {
 // Name, consents and the `admins` row
 // ---------------------------------------------------------------------------
 
-// The app's input filter for names: Latin letters, space, hyphen, apostrophe.
-const NAME_RE = /^[a-zA-Z \-']+$/;
+// The app's input filter for names: Latin letters (Lithuanian ones included), space, hyphen,
+// apostrophe.
+const NAME_RE = /^[a-zA-ZÀ-ÖØ-öø-ɏ \-']+$/;
 
 /** True when the name has only the allowed characters (and is not empty). */
 export function isLatinName(value) {

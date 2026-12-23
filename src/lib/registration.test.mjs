@@ -217,10 +217,10 @@ test('errorText: joins message, details, hint and code', () => {
 // --- name, consents, admins row ---------------------------------------------
 
 test('isLatinName: Latin letters, space, hyphen, apostrophe', () => {
-  for (const ok of ['Jonas', 'Anna-Maria', "O'Brien", 'Mary Ann', 'abcXYZ']) {
+  for (const ok of ['Jonas', 'Anna-Maria', "O'Brien", 'Mary Ann', 'abcXYZ', 'Šarūnas', 'Žemaitė', 'ĄČĘĖĮŠŲŪŽ ąčęėįšųūž']) {
     assert.equal(isLatinName(ok), true, ok);
   }
-  for (const bad of ['Šarūnas', 'Jonas2', 'Jo.nas', 'Jonas_', 'Žemaitė', 'Иван', '', 'Jo\tnas', 'Ann,']) {
+  for (const bad of ['Jonas2', 'Jo.nas', 'Jonas_', 'Šarūnas2', 'Иван', 'a×b', '', 'Jo\tnas', 'Ann,']) {
     assert.equal(isLatinName(bad), false, bad);
   }
 });
@@ -238,10 +238,11 @@ test('validateAdminForm: terms are required, news is not', () => {
 
 test('validateAdminForm: only Latin letters, with the app\'s message', () => {
   assert.equal(
-    validateAdminForm({ name: 'Šarūnas', surname: 'Doe', termsAccepted: true }),
-    'Use Latin letters only, without accents (e.g. s instead of š).'
+    validateAdminForm({ name: 'Иван', surname: 'Doe', termsAccepted: true }),
+    'Use Latin letters only.'
   );
-  assert.equal(validateAdminForm({ name: 'John', surname: 'Dō', termsAccepted: true }), TEXT.latinOnly);
+  assert.equal(validateAdminForm({ name: 'John', surname: 'Доу', termsAccepted: true }), TEXT.latinOnly);
+  assert.equal(validateAdminForm({ name: 'Šarūnas', surname: 'Žemaitis', termsAccepted: true }), null);
   assert.equal(validateAdminForm({ name: ' John ', surname: " O'Neil-Smith ", termsAccepted: true }), null);
 });
 
