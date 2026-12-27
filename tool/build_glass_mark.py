@@ -75,7 +75,8 @@ grid = np.stack(np.meshgrid(*ax, indexing="ij"), -1).reshape(-1, 3).astype(float
 vol = field(grid).reshape([len(a) for a in ax])
 v, f, _, _ = marching_cubes(vol, 0, spacing=(STEP,) * 3)
 v += [a[0] for a in ax]
-n = np.stack([field(v + e) - field(v - e) for e in np.eye(3) * 3.0], -1)
+# Measured over a wide step, so that highlights stay smooth where strands meet.
+n = np.stack([field(v + e) - field(v - e) for e in np.eye(3) * 16.0], -1)
 n /= np.linalg.norm(n, axis=1, keepdims=True)
 ds = np.stack([dist(v, line)[0] for line in lines])
 strand = ds.argmin(0)
