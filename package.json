@@ -8,6 +8,8 @@
     "test": "TZ=Europe/Vilnius node --test \"src/admin/**/*.test.mjs\" \"src/lib/**/*.test.mjs\""
   },
   "dependencies": {
+    "@fontsource-variable/roboto": "^6.0.1",
+    "@fontsource-variable/wix-madefor-display": "^6.0.1",
     "@supabase/supabase-js": "^2.98.0",
     "@tailwindcss/postcss": "^4.2.1",
     "@vitejs/plugin-react": "^5.1.4",
@@ -21,7 +23,8 @@
     "react-router-dom": "^7.13.1",
     "recharts": "^3.8.0",
     "serve": "^14.2.4",
-    "tailwindcss": "^4.2.1"
+    "tailwindcss": "^4.2.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.2.1",

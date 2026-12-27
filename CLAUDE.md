@@ -10,6 +10,8 @@
 ## Где что
 
 - `src/components/` — страницы сайта (главная, вход, регистрация гостей, юридические тексты, календарь броней `SimulatorTimeline` + `timeline/`, окно события `EventModal`).
+- `src/components/landing/` — главная: 3D-телефон (`PhoneStage` + `phoneModel`), экраны приложения в HTML (`screens.jsx`), стеклянный знак (`GlassMark`), меню и подвал (`SiteFrame`). Экраны повторяют приложение: сменился его вид — поправить и здесь. `three` подключать только динамическим import.
+- `tool/build_glass_mark.py` — собирает 3D-модель иконки `glassMark.bin`.
 - `src/admin/` — панель администратора: разделы, графики, данные.
 - `src/admin/data/` — все цифры панели: `buildReference.js` → `buildDataset.js` (чистка визитов) → `metrics/*.js`. Страницы сами ничего не считают.
 - `src/lib/` — общая логика и обращения к базе (`supabase.js` и др.).
