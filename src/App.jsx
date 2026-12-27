@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import AdminRoute from './admin/AdminRoute';
 import Login from './components/Login';
 import GuestRegister from './components/GuestRegister';
@@ -21,6 +21,9 @@ export default function App() {
         <Route path="/forgot-password" element={<Login initialView="forgot" />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/confirm-email" element={<ConfirmEmail />} />
+        {/* The home page has one address, without "index". */}
+        <Route path="/index" element={<Navigate to="/" replace />} />
+        <Route path="/index.html" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Landing />} />
       </Routes>
     </BrowserRouter>
