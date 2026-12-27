@@ -71,7 +71,8 @@ const FRAGMENT = /* glsl */ `
     color += vec3(0.42, 0.1, 0.14) * glow * (0.55 + 0.45 * facing);
     float run = fract(time * 0.32) * 1.5 - 0.2;
     float pulse = exp(-pow((vPlace - run) / 0.09, 2.0)) * vLit;
-    float tip = exp(-pow((vP.x - mix(-100.0, 1500.0, run - 0.45)) / 120.0, 2.0)) * step(0.45, run) * step(200.0, vP.x);
+    // It comes out of the joint gradually: a hard start here shows as a line across the glass.
+    float tip = exp(-pow((vP.x - mix(-100.0, 1500.0, run - 0.45)) / 170.0, 2.0)) * smoothstep(0.45, 0.6, run) * smoothstep(-60.0, 460.0, vP.x);
     color += vec3(1.0, 0.45, 0.5) * (pulse * (1.0 - smoothstep(0.5, 0.78, vPlace)) + tip * 0.6) * (0.25 + 0.6 * facing);
 
     gl_FragColor = vec4(color, 1.0);
